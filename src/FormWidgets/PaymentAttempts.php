@@ -118,10 +118,6 @@ class PaymentAttempts extends BaseFormWidget
 
     protected function findPaymentLog(mixed $paymentLogId): ?PaymentLog
     {
-        if (!$this->model instanceof Order || !is_numeric($paymentLogId)) {
-            return null;
-        }
-
         return PaymentLog::query()
             ->where('order_id', $this->model->getKey())
             ->find($paymentLogId);
