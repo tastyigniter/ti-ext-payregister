@@ -501,7 +501,20 @@ class Stripe extends BasePaymentGateway
             }
 
             if (!$order->isPaymentProcessed()) {
-                $order->logPaymentAttempt('Payment successful', 1, [], $paymentMethod, false);
+                $sessionId = input('session_id');
+                throw_unless(
+                    is_string($sessionId) && $sessionId !== '',
+                    new ApplicationException('Missing checkout session'),
+                );
+
+                $session = $this->verifyCheckoutSessionForOrder($order, $sessionId);
+                throw_unless($session instanceof Session, new ApplicationException('Payment verification failed'));
+
+                $paymentIntent = $session->payment_intent;
+                $order->logPaymentAttempt(
+                    $paymentIntent->status === 'requires_capture' ? 'Payment authorized' : 'Payment successful',
+                    1, [], $paymentIntent->toArray(), false,
+                );
                 $order->updateOrderStatus($paymentMethod->order_status, ['notify' => false]);
                 $order->markAsPaymentProcessed();
             }
@@ -555,6 +568,7 @@ class Stripe extends BasePaymentGateway
         $cancelUrl = $this->makeEntryPointUrl('stripe_cancel_url').'/'.$order->hash;
         $successUrl = $this->makeEntryPointUrl('stripe_return_url').'/'.$order->hash;
         $successUrl .= '?redirect='.array_get($data, 'successPage').'&cancel='.array_get($data, 'cancelPage');
+        $successUrl .= '&session_id={CHECKOUT_SESSION_ID}';
 
         $fields = [
             'line_items' => [
@@ -768,7 +782,7 @@ class Stripe extends BasePaymentGateway
 
         $paymentIntent = $session->payment_intent;
 
-        if ($paymentIntent && !in_array($paymentIntent->status, ['requires_capture', 'succeeded'], true)) {
+        if (!is_object($paymentIntent) || !in_array($paymentIntent->status, ['requires_capture', 'succeeded'], true)) {
             return null;
         }
 
