@@ -23,6 +23,7 @@ use Mockery;
 use Stripe\ApiRequestor as StripeApiRequestorAlias;
 use Stripe\HttpClient\CurlClient;
 use Stripe\StripeObject;
+use Stripe\Util\CaseInsensitiveArray;
 
 beforeEach(function(): void {
     $this->payment = Payment::factory()->create([
@@ -199,7 +200,10 @@ it('processes stripe payment form successfully', function(): void {
     $this->stripe->putSession('ti_payregister_stripe_intent', 'pi_123');
     setupStripeRequest($this->httpClient, 'payment_intents/pi_123', [
         'id' => 'pi_123',
+        'object' => 'payment_intent',
         'status' => 'succeeded',
+        'amount' => 10000,
+        'metadata' => ['order_id' => (string)$order->order_id],
     ]);
 
     $data = [];
@@ -215,6 +219,37 @@ it('processes stripe payment form successfully', function(): void {
         'is_refundable' => 1,
     ]);
 });
+
+it('does not mark order as paid when succeeded payment intent does not match the order', function(int $amount, ?string $orderId): void {
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_secret_key = 'test_secret_key';
+    $order = Order::factory()->for($this->payment, 'payment_method')->create(['order_total' => 100]);
+    $this->stripe->putSession('ti_payregister_stripe_intent', 'pi_123');
+    setupStripeRequest($this->httpClient, 'payment_intents/pi_123', [
+        'id' => 'pi_123',
+        'object' => 'payment_intent',
+        'status' => 'succeeded',
+        'amount' => $amount,
+        'metadata' => ['order_id' => $orderId ?? (string)$order->order_id],
+    ]);
+
+    expect(fn() => $this->stripe->processPaymentForm([], $this->payment, $order))
+        ->toThrow(ApplicationException::class, 'Sorry, there was an error processing your payment. Please try again later.')
+        ->and($order->fresh()->isPaymentProcessed())->toBeFalse();
+
+    $this->assertDatabaseHas('payment_logs', [
+        'order_id' => $order->order_id,
+        'message' => 'Payment error: Payment intent does not match the order.',
+        'is_success' => 0,
+    ]);
+    $this->assertDatabaseMissing('payment_logs', [
+        'order_id' => $order->order_id,
+        'is_success' => 1,
+    ]);
+})->with([
+    'amount lower than order total' => [100, null],
+    'intent for another order' => [10000, '99999'],
+]);
 
 it('returns true when payment is already processed in processPaymentForm', function(): void {
     $order = Order::factory()
@@ -275,7 +310,10 @@ it('updates payment profile on process payment form success', function(): void {
     $this->stripe->putSession('ti_payregister_stripe_intent', 'pi_123');
     setupStripeRequest($this->httpClient, 'payment_intents/pi_123', [
         'id' => 'pi_123',
+        'object' => 'payment_intent',
         'status' => 'requires_capture',
+        'amount' => 10000,
+        'metadata' => ['order_id' => (string)$order->order_id],
         'payment_method' => [
             'id' => 'pm_123',
             'card' => StripeObject::constructFrom(['brand' => 'Visa', 'last4' => '4242']),
@@ -858,23 +896,61 @@ it('does not include customer data in checkout session when order has no custome
     expect($result)->toBeInstanceOf(RedirectResponse::class);
 });
 
-it('processes return url successfully when order is not yet processed', function(): void {
+function setupStripeCheckoutSessionRetrieve(CurlClient $httpClient, array $response): void
+{
+    $httpClient->shouldReceive('request')
+        ->with('get', Mockery::on(fn($url): bool => str_starts_with($url, 'https://api.stripe.com/v1/checkout/sessions/cs_test_123')), Mockery::any(), Mockery::any(), false)
+        ->andReturn([json_encode($response), 200, new CaseInsensitiveArray(['Request-Id' => 'req_123'])]);
+}
+
+function stripeCheckoutSessionResponse(Order $order, array $overrides = [], array $intentOverrides = []): array
+{
+    return array_merge([
+        'id' => 'cs_test_123',
+        'object' => 'checkout.session',
+        'status' => 'complete',
+        'amount_total' => 10000,
+        'metadata' => ['order_id' => (string)$order->order_id],
+        'payment_intent' => array_merge([
+            'id' => 'pi_from_session',
+            'object' => 'payment_intent',
+            'status' => 'succeeded',
+            'amount' => 10000,
+            'metadata' => ['order_id' => (string)$order->order_id],
+        ], $intentOverrides),
+    ], $overrides);
+}
+
+it('includes checkout session id placeholder in checkout session success url', function(): void {
+    $order = Order::factory()->for($this->payment, 'payment_method')->create(['order_total' => 100]);
+
+    $fields = (fn() => $this->getPaymentCheckoutSessionFields($order, ['email' => 'test@example.com']))->call($this->stripe);
+
+    expect($fields['success_url'])->toContain('session_id={CHECKOUT_SESSION_ID}');
+});
+
+it('processes return url successfully when checkout session is verified', function(): void {
     $order = Order::factory()
         ->for($this->payment, 'payment_method')
         ->create(['order_total' => 100]);
     $this->payment->applyGatewayClass();
     $this->payment->save();
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_secret_key = 'test_secret_key';
+    setupStripeCheckoutSessionRetrieve($this->httpClient, stripeCheckoutSessionResponse($order));
 
     $request = Request::create('/ti_payregister/stripe_return_url/handle/'.$order->hash, 'GET', [
         'redirect' => 'checkout.success',
         'cancel' => 'checkout.checkout',
+        'session_id' => 'cs_test_123',
     ]);
     app()->instance('request', $request);
 
     $result = $this->stripe->processReturnUrl([$order->hash]);
 
     expect($result)->toBeInstanceOf(RedirectResponse::class)
-        ->and($result->getTargetUrl())->toContain('checkout/success');
+        ->and($result->getTargetUrl())->toContain('checkout/success')
+        ->and($order->fresh()->isPaymentProcessed())->toBeTrue();
 
     $this->assertDatabaseHas('payment_logs', [
         'order_id' => $order->order_id,
@@ -882,6 +958,89 @@ it('processes return url successfully when order is not yet processed', function
         'is_success' => 1,
     ]);
 });
+
+it('logs authorized payment on return url when checkout session requires capture', function(): void {
+    $order = Order::factory()
+        ->for($this->payment, 'payment_method')
+        ->create(['order_total' => 100]);
+    $this->payment->applyGatewayClass();
+    $this->payment->save();
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_secret_key = 'test_secret_key';
+    setupStripeCheckoutSessionRetrieve($this->httpClient, stripeCheckoutSessionResponse($order, [], [
+        'status' => 'requires_capture',
+    ]));
+
+    app()->instance('request', Request::create('/ti_payregister/stripe_return_url/handle/'.$order->hash, 'GET', [
+        'redirect' => 'checkout.success',
+        'session_id' => 'cs_test_123',
+    ]));
+
+    $this->stripe->processReturnUrl([$order->hash]);
+
+    expect($order->fresh()->isPaymentProcessed())->toBeTrue();
+    $this->assertDatabaseHas('payment_logs', [
+        'order_id' => $order->order_id,
+        'message' => 'Payment authorized',
+        'is_success' => 1,
+    ]);
+});
+
+it('does not mark order as paid when return url has no checkout session id', function(): void {
+    $order = Order::factory()
+        ->for($this->payment, 'payment_method')
+        ->create(['order_total' => 100]);
+    $this->payment->applyGatewayClass();
+    $this->payment->save();
+    $this->httpClient->shouldNotReceive('request');
+
+    app()->instance('request', Request::create('/ti_payregister/stripe_return_url/handle/'.$order->hash, 'GET', [
+        'redirect' => 'checkout.success',
+        'cancel' => 'checkout.checkout',
+    ]));
+
+    $result = $this->stripe->processReturnUrl([$order->hash]);
+
+    expect($result->getTargetUrl())->not->toContain('checkout/success')
+        ->and($order->fresh()->isPaymentProcessed())->toBeFalse();
+    $this->assertDatabaseMissing('payment_logs', [
+        'order_id' => $order->order_id,
+        'is_success' => 1,
+    ]);
+});
+
+it('does not mark order as paid when checkout session fails verification', function(array $overrides, array $intentOverrides): void {
+    $order = Order::factory()
+        ->for($this->payment, 'payment_method')
+        ->create(['order_total' => 100]);
+    $this->payment->applyGatewayClass();
+    $this->payment->save();
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_secret_key = 'test_secret_key';
+    setupStripeCheckoutSessionRetrieve($this->httpClient, stripeCheckoutSessionResponse($order, $overrides, $intentOverrides));
+
+    app()->instance('request', Request::create('/ti_payregister/stripe_return_url/handle/'.$order->hash, 'GET', [
+        'redirect' => 'checkout.success',
+        'cancel' => 'checkout.checkout',
+        'session_id' => 'cs_test_123',
+    ]));
+
+    $result = $this->stripe->processReturnUrl([$order->hash]);
+
+    expect($result->getTargetUrl())->not->toContain('checkout/success')
+        ->and($order->fresh()->isPaymentProcessed())->toBeFalse();
+    $this->assertDatabaseHas('payment_logs', [
+        'order_id' => $order->order_id,
+        'message' => 'Payment error -> Payment verification failed',
+        'is_success' => 0,
+    ]);
+})->with([
+    'session not complete' => [['status' => 'open'], []],
+    'session belongs to another order' => [['metadata' => ['order_id' => '99999']], []],
+    'session amount mismatch' => [['amount_total' => 100], []],
+    'payment intent not paid' => [[], ['status' => 'requires_payment_method']],
+    'missing payment intent' => [['payment_intent' => null], []],
+]);
 
 it('processes return url and skips logging when order is already processed', function(): void {
     $order = Order::factory()

@@ -67,6 +67,27 @@ it('throws exception if record not found on load record', function(): void {
     $this->widget->onLoadRecord();
 });
 
+it('does not load payment log belonging to another order', function(): void {
+    $otherPaymentLog = PaymentLog::factory()->for(Order::factory()->create())->create();
+
+    request()->merge(['recordId' => $otherPaymentLog->getKey()]);
+
+    expect(fn() => $this->widget->onLoadRecord())->toThrow(FlashException::class, 'Record not found');
+});
+
+it('does not refund payment log belonging to another order', function(): void {
+    $payment = Payment::factory()->create([
+        'class_name' => TestPaymentWithRefund::class,
+    ]);
+    $payment->applyGatewayClass();
+    $this->order->payment_method = $payment;
+    $otherPaymentLog = PaymentLog::factory()->for(Order::factory()->create())->create();
+
+    request()->merge(['recordId' => $otherPaymentLog->getKey()]);
+
+    expect(fn() => $this->widget->onSaveRecord())->toThrow(FlashException::class, 'Record not found');
+});
+
 it('loads record successfully', function(): void {
     request()->merge(['recordId' => $this->paymentLog->getKey()]);
     $result = $this->widget->onLoadRecord();

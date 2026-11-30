@@ -65,7 +65,7 @@ class PaymentAttempts extends BaseFormWidget
     {
         $paymentLogId = input('recordId');
 
-        throw_unless($model = PaymentLog::find($paymentLogId), new FlashException('Record not found'));
+        throw_unless($model = $this->findPaymentLog($paymentLogId), new FlashException('Record not found'));
 
         /** @var PaymentLog $model */
         $formTitle = sprintf(lang($this->formTitle), currency_format($model->order->order_total));
@@ -81,7 +81,7 @@ class PaymentAttempts extends BaseFormWidget
     {
         $paymentLogId = input('recordId');
 
-        throw_unless($paymentLog = PaymentLog::find($paymentLogId), new FlashException('Record not found'));
+        throw_unless($paymentLog = $this->findPaymentLog($paymentLogId), new FlashException('Record not found'));
 
         $paymentMethod = $this->model->payment_method;
 
@@ -114,6 +114,13 @@ class PaymentAttempts extends BaseFormWidget
     {
         $this->vars['field'] = $this->formField;
         $this->vars['dataTableWidget'] = $this->makeDataTableWidget();
+    }
+
+    protected function findPaymentLog(mixed $paymentLogId): ?PaymentLog
+    {
+        return PaymentLog::query()
+            ->where('order_id', $this->model->getKey())
+            ->find($paymentLogId);
     }
 
     protected function makeDataTableWidget()

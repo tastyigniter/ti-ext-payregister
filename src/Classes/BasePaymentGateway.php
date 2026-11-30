@@ -156,6 +156,21 @@ class BasePaymentGateway extends ModelAction
     }
 
     /**
+     * Returns the page name or relative path to redirect to after returning from
+     * the payment gateway. Values that could point to another host are ignored.
+     */
+    protected function getRedirectPageInput(string $key, string $default = 'checkout.checkout'): string
+    {
+        $page = input($key);
+
+        if (!is_string($page) || !preg_match('#^(?!//)[A-Za-z0-9._\-/]+$#', $page)) {
+            return $default;
+        }
+
+        return $page;
+    }
+
+    /**
      * This method should return TRUE if the gateway completes the payment on the client's browsers.
      * Allows the system to take extra steps during checkout before  completing the payment
      */
