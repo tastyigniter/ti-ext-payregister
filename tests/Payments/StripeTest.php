@@ -200,7 +200,10 @@ it('processes stripe payment form successfully', function(): void {
     $this->stripe->putSession('ti_payregister_stripe_intent', 'pi_123');
     setupStripeRequest($this->httpClient, 'payment_intents/pi_123', [
         'id' => 'pi_123',
+        'object' => 'payment_intent',
         'status' => 'succeeded',
+        'amount' => 10000,
+        'metadata' => ['order_id' => (string)$order->order_id],
     ]);
 
     $data = [];
@@ -216,6 +219,37 @@ it('processes stripe payment form successfully', function(): void {
         'is_refundable' => 1,
     ]);
 });
+
+it('does not mark order as paid when succeeded payment intent does not match the order', function(int $amount, ?string $orderId): void {
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_secret_key = 'test_secret_key';
+    $order = Order::factory()->for($this->payment, 'payment_method')->create(['order_total' => 100]);
+    $this->stripe->putSession('ti_payregister_stripe_intent', 'pi_123');
+    setupStripeRequest($this->httpClient, 'payment_intents/pi_123', [
+        'id' => 'pi_123',
+        'object' => 'payment_intent',
+        'status' => 'succeeded',
+        'amount' => $amount,
+        'metadata' => ['order_id' => $orderId ?? (string)$order->order_id],
+    ]);
+
+    expect(fn() => $this->stripe->processPaymentForm([], $this->payment, $order))
+        ->toThrow(ApplicationException::class, 'Sorry, there was an error processing your payment. Please try again later.')
+        ->and($order->fresh()->isPaymentProcessed())->toBeFalse();
+
+    $this->assertDatabaseHas('payment_logs', [
+        'order_id' => $order->order_id,
+        'message' => 'Payment error: Payment intent does not match the order.',
+        'is_success' => 0,
+    ]);
+    $this->assertDatabaseMissing('payment_logs', [
+        'order_id' => $order->order_id,
+        'is_success' => 1,
+    ]);
+})->with([
+    'amount lower than order total' => [100, null],
+    'intent for another order' => [10000, '99999'],
+]);
 
 it('returns true when payment is already processed in processPaymentForm', function(): void {
     $order = Order::factory()
@@ -276,7 +310,10 @@ it('updates payment profile on process payment form success', function(): void {
     $this->stripe->putSession('ti_payregister_stripe_intent', 'pi_123');
     setupStripeRequest($this->httpClient, 'payment_intents/pi_123', [
         'id' => 'pi_123',
+        'object' => 'payment_intent',
         'status' => 'requires_capture',
+        'amount' => 10000,
+        'metadata' => ['order_id' => (string)$order->order_id],
         'payment_method' => [
             'id' => 'pm_123',
             'card' => StripeObject::constructFrom(['brand' => 'Visa', 'last4' => '4242']),

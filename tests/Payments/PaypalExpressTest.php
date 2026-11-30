@@ -380,13 +380,13 @@ it('redirects to success without marking order paid when paypal authorization is
 
 it('throws exception when no order found in paypal express return url', function(): void {
     request()->merge([
-        'redirect' => 'http://redirect.url',
-        'cancel' => 'http://cancel.url',
+        'redirect' => 'checkout/success',
+        'cancel' => 'checkout/cancelled',
     ]);
 
     $response = $this->paypalExpress->processReturnUrl(['invalid_hash']);
 
-    expect($response->getTargetUrl())->toContain('http://cancel.url')
+    expect($response->getTargetUrl())->toContain('checkout/cancelled')
         ->and(flash()->messages()->first())->message->not->toBeNull()->level->toBe('warning');
 });
 

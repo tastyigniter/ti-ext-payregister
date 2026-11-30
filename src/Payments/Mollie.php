@@ -101,8 +101,8 @@ class Mollie extends BasePaymentGateway
     public function processReturnUrl($params)
     {
         $hash = $params[0] ?? null;
-        $redirectPage = input('redirect') ?: 'checkout.checkout';
-        $cancelPage = input('cancel') ?: 'checkout.checkout';
+        $redirectPage = $this->getRedirectPageInput('redirect');
+        $cancelPage = $this->getRedirectPageInput('cancel');
 
         $order = $this->createOrderModel()->whereHash($hash)->first();
 

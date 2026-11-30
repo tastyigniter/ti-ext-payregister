@@ -89,8 +89,8 @@ class PaypalExpress extends BasePaymentGateway
     public function processReturnUrl($params)
     {
         $hash = $params[0] ?? null;
-        $redirectPage = input('redirect') ?: 'checkout.checkout';
-        $cancelPage = input('cancel') ?: 'checkout.checkout';
+        $redirectPage = $this->getRedirectPageInput('redirect');
+        $cancelPage = $this->getRedirectPageInput('cancel');
 
         $order = $this->createOrderModel()->whereHash($hash)->first();
 
@@ -154,7 +154,7 @@ class PaypalExpress extends BasePaymentGateway
     public function processCancelUrl($params)
     {
         $hash = $params[0] ?? null;
-        $redirectPage = input('redirect') ?: 'checkout.checkout';
+        $redirectPage = $this->getRedirectPageInput('redirect');
 
         throw_unless(
             $order = $this->createOrderModel()->whereHash($hash)->first(),

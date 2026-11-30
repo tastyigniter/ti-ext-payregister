@@ -109,6 +109,21 @@ it('creates correct entry point URL', function(): void {
     expect($result)->toBe(URL::to('ti_payregister/'.$code));
 });
 
+it('returns safe redirect page from request input', function(mixed $value, string $expected): void {
+    request()->merge(['redirect' => $value]);
+
+    expect((fn() => $this->getRedirectPageInput('redirect'))->call($this->gateway))->toBe($expected);
+})->with([
+    'theme page name' => ['checkout.success', 'checkout.success'],
+    'relative path' => ['checkout/success/abc123', 'checkout/success/abc123'],
+    'missing value' => [null, 'checkout.checkout'],
+    'array value' => [['checkout.success'], 'checkout.checkout'],
+    'absolute url' => ['https://evil.example/phish', 'checkout.checkout'],
+    'protocol relative url' => ['//evil.example', 'checkout.checkout'],
+    'backslash url' => ['/\\evil.example', 'checkout.checkout'],
+    'javascript scheme' => ['javascript:alert(1)', 'checkout.checkout'],
+]);
+
 it('throws exception when processPaymentForm is not implemented', function(): void {
     $data = [];
     $host = Mockery::mock(Model::class);

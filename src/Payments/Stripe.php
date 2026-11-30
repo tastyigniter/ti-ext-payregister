@@ -210,6 +210,10 @@ class Stripe extends BasePaymentGateway
                 return true;
             }
 
+            if (!$this->paymentIntentMatchesOrder($paymentIntent, $order)) {
+                throw new Exception('Payment intent does not match the order.');
+            }
+
             if (array_get($data, 'create_payment_profile', 0) == 1 && $order->customer) {
                 $this->updatePaymentProfile($order->customer, [
                     'card_id' => $paymentIntent->payment_method->id,
@@ -487,8 +491,8 @@ class Stripe extends BasePaymentGateway
     public function processReturnUrl(array $params): RedirectResponse
     {
         $hash = $params[0] ?? null;
-        $redirectPage = input('redirect') ?: 'checkout.checkout';
-        $cancelPage = input('cancel') ?: 'checkout.checkout';
+        $redirectPage = $this->getRedirectPageInput('redirect');
+        $cancelPage = $this->getRedirectPageInput('cancel');
 
         $order = $this->createOrderModel()->whereHash($hash)->first();
 
@@ -534,7 +538,7 @@ class Stripe extends BasePaymentGateway
     public function processCancelUrl(array $params): RedirectResponse
     {
         $hash = $params[0] ?? null;
-        $redirectPage = input('redirect') ?: 'checkout.checkout';
+        $redirectPage = $this->getRedirectPageInput('redirect');
 
         throw_unless(
             $order = $this->createOrderModel()->whereHash($hash)->first(),
@@ -739,19 +743,17 @@ class Stripe extends BasePaymentGateway
             return null;
         }
 
-        if ((string)array_get($paymentIntent->metadata->toArray(), 'order_id') !== (string)$order->order_id) {
-            return null;
-        }
-
         if (!in_array($paymentIntent->status, ['requires_capture', 'succeeded'], true)) {
             return null;
         }
 
-        if ($paymentIntent->amount !== (int)number_format($order->order_total, 2, '', '')) {
-            return null;
-        }
+        return $this->paymentIntentMatchesOrder($paymentIntent, $order) ? $paymentIntent : null;
+    }
 
-        return $paymentIntent;
+    protected function paymentIntentMatchesOrder(PaymentIntent $paymentIntent, Order $order): bool
+    {
+        return (string)array_get($paymentIntent->metadata->toArray(), 'order_id') === (string)$order->order_id
+            && $paymentIntent->amount === (int)number_format($order->order_total, 2, '', '');
     }
 
     public function verifyCheckoutSessionForOrder(Order $order, string $sessionId): ?Session

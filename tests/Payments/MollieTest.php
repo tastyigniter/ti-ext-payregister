@@ -186,8 +186,8 @@ it('throws exception if mollie payment request fails', function(): void {
 
 it('processes mollie return url and updates order status', function(): void {
     request()->merge([
-        'redirect' => 'http://redirect.url',
-        'cancel' => 'http://cancel.url',
+        'redirect' => 'checkout/success',
+        'cancel' => 'checkout/cancelled',
     ]);
 
     Mail::fake();
@@ -215,7 +215,7 @@ it('processes mollie return url and updates order status', function(): void {
 
     $response = $this->mollie->processReturnUrl([$order->hash]);
 
-    expect($response->getTargetUrl())->toContain('http://redirect.url');
+    expect($response->getTargetUrl())->toContain('checkout/success');
 
     $this->assertDatabaseHas('payment_logs', [
         'order_id' => $order->order_id,
@@ -227,8 +227,8 @@ it('processes mollie return url and updates order status', function(): void {
 
 it('redirects to the success page when the webhook already processed the payment', function(): void {
     request()->merge([
-        'redirect' => 'http://redirect.url',
-        'cancel' => 'http://cancel.url',
+        'redirect' => 'checkout/success',
+        'cancel' => 'checkout/cancelled',
     ]);
 
     Mail::fake();
@@ -249,13 +249,13 @@ it('redirects to the success page when the webhook already processed the payment
 
     $response = $this->mollie->processReturnUrl([$order->hash]);
 
-    expect($response->getTargetUrl())->toContain('http://redirect.url');
+    expect($response->getTargetUrl())->toContain('checkout/success');
 });
 
 it('redirects to cancel page when no payment attempt record exists', function(): void {
     request()->merge([
-        'redirect' => 'http://redirect.url',
-        'cancel' => 'http://cancel.url',
+        'redirect' => 'checkout/success',
+        'cancel' => 'checkout/cancelled',
     ]);
 
     Mail::fake();
@@ -269,14 +269,14 @@ it('redirects to cancel page when no payment attempt record exists', function():
 
     $response = $this->mollie->processReturnUrl([$order->hash]);
 
-    expect($response->getTargetUrl())->toContain('http://cancel.url')
+    expect($response->getTargetUrl())->toContain('checkout/cancelled')
         ->and(flash()->messages()->first())->message->toBe('Missing payment id in payment attempt records')->level->toBe('warning');
 });
 
 it('redirects to cancel page when mollie return payment order metadata does not match', function(): void {
     request()->merge([
-        'redirect' => 'http://redirect.url',
-        'cancel' => 'http://cancel.url',
+        'redirect' => 'checkout/success',
+        'cancel' => 'checkout/cancelled',
     ]);
 
     Mail::fake();
@@ -304,7 +304,7 @@ it('redirects to cancel page when mollie return payment order metadata does not 
 
     $response = $this->mollie->processReturnUrl([$order->hash]);
 
-    expect($response->getTargetUrl())->toContain('http://cancel.url')
+    expect($response->getTargetUrl())->toContain('checkout/cancelled')
         ->and(flash()->messages()->first())->message->toBe('Order reference does not match')->level->toBe('warning');
 
     $order->refresh();
@@ -313,8 +313,8 @@ it('redirects to cancel page when mollie return payment order metadata does not 
 
 it('redirects to cancel page when mollie return payment amount does not match order total', function(): void {
     request()->merge([
-        'redirect' => 'http://redirect.url',
-        'cancel' => 'http://cancel.url',
+        'redirect' => 'checkout/success',
+        'cancel' => 'checkout/cancelled',
     ]);
 
     Mail::fake();
@@ -342,7 +342,7 @@ it('redirects to cancel page when mollie return payment amount does not match or
 
     $response = $this->mollie->processReturnUrl([$order->hash]);
 
-    expect($response->getTargetUrl())->toContain('http://cancel.url')
+    expect($response->getTargetUrl())->toContain('checkout/cancelled')
         ->and(flash()->messages()->first())->message->toBe('Payment amount does not match order total')->level->toBe('warning');
 
     $order->refresh();
@@ -351,13 +351,13 @@ it('redirects to cancel page when mollie return payment amount does not match or
 
 it('throws exception if no order found in mollie return url', function(): void {
     request()->merge([
-        'redirect' => 'http://redirect.url',
-        'cancel' => 'http://cancel.url',
+        'redirect' => 'checkout/success',
+        'cancel' => 'checkout/cancelled',
     ]);
 
     $response = $this->mollie->processReturnUrl(['invalid_hash']);
 
-    expect($response->getTargetUrl())->toContain('http://cancel.url')
+    expect($response->getTargetUrl())->toContain('checkout/cancelled')
         ->and(flash()->messages()->first())->message->not->toBeNull()->level->toBe('warning');
 });
 
