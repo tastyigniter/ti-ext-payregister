@@ -13,6 +13,7 @@ use Igniter\PayRegister\Models\Payment;
 use Igniter\PayRegister\Payments\AuthorizeNetAim;
 use Igniter\PayRegister\Payments\Cod;
 use Igniter\PayRegister\Payments\Mollie;
+use Igniter\PayRegister\Payments\Nano;
 use Igniter\PayRegister\Payments\PaypalExpress;
 use Igniter\PayRegister\Payments\Square;
 use Igniter\PayRegister\Payments\Stripe;
@@ -49,7 +50,11 @@ it('registers payment gateways', function(): void {
         ->and($gateways)->toHaveKey(Square::class)
         ->and($gateways[Square::class]['code'])->toBe('square')
         ->and($gateways[Square::class]['name'])->toBe('lang:igniter.payregister::default.square.text_payment_title')
-        ->and($gateways[Square::class]['description'])->toBe('lang:igniter.payregister::default.square.text_payment_desc');
+        ->and($gateways[Square::class]['description'])->toBe('lang:igniter.payregister::default.square.text_payment_desc')
+        ->and($gateways)->toHaveKey(Nano::class)
+        ->and($gateways[Nano::class]['code'])->toBe('nano')
+        ->and($gateways[Nano::class]['name'])->toBe('lang:igniter.payregister::default.nano.text_payment_title')
+        ->and($gateways[Nano::class]['description'])->toBe('lang:igniter.payregister::default.nano.text_payment_desc');
 });
 
 it('registers form widgets', function(): void {

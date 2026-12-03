@@ -68,6 +68,7 @@ it('lists gateways from gateway manager', function(): void {
         'stripe' => 'lang:igniter.payregister::default.stripe.text_payment_title',
         'mollie' => 'lang:igniter.payregister::default.mollie.text_payment_title',
         'square' => 'lang:igniter.payregister::default.square.text_payment_title',
+        'nano' => 'lang:igniter.payregister::default.nano.text_payment_title',
     ]);
 });
 

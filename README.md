@@ -11,7 +11,7 @@ The PayRegister extension provides a robust payment system for TastyIgniter. It 
 
 ## Features
 
-- **Multiple Payment Gateways:** Supports a variety of payment gateways including Cash On Delivery, Authorize Net AIM, PayPal Express, Stripe, Mollie, and Square.
+- **Multiple Payment Gateways:** Supports a variety of payment gateways including Cash On Delivery, Authorize Net AIM, PayPal Express, Stripe, Mollie, Square, and Nano (XNO).
 - **Payment Profiles:** Save customer payment information for future transactions.
 - **Refunds:** Process refunds for payment attempts.
 - **Seamless experience:** With payment gateways like Stripe or Square, your customers can pay for their orders without leaving your website.
