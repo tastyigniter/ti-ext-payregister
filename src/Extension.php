@@ -18,6 +18,7 @@ use Igniter\PayRegister\Models\PaymentProfile;
 use Igniter\PayRegister\Payments\AuthorizeNetAim;
 use Igniter\PayRegister\Payments\Cod;
 use Igniter\PayRegister\Payments\Mollie;
+use Igniter\PayRegister\Payments\Nano;
 use Igniter\PayRegister\Payments\PaypalExpress;
 use Igniter\PayRegister\Payments\Square;
 use Igniter\PayRegister\Payments\Stripe;
@@ -89,6 +90,11 @@ class Extension extends BaseExtension
                 'code' => 'square',
                 'name' => 'lang:igniter.payregister::default.square.text_payment_title',
                 'description' => 'lang:igniter.payregister::default.square.text_payment_desc',
+            ],
+            Nano::class => [
+                'code' => 'nano',
+                'name' => 'lang:igniter.payregister::default.nano.text_payment_title',
+                'description' => 'lang:igniter.payregister::default.nano.text_payment_desc',
             ],
         ];
     }

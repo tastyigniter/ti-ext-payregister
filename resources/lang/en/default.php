@@ -147,4 +147,24 @@ return [
         'label_live_location_id' => 'Live Location ID',
 
     ],
+
+    'nano' => [
+        'text_payment_title' => 'Nano (XNO)',
+        'text_payment_desc' => 'Pay with Nano, a feeless cryptocurrency that settles in seconds',
+        'text_send_amount' => 'Send exactly %s XNO to the account below, then place your order.',
+        'text_open_wallet' => 'Open in Nano wallet',
+        'text_amount_note' => 'The last digits of the amount identify your order. Use the wallet link or copy the full amount.',
+
+        'label_receive_address' => 'Receiving Account',
+        'label_rpc_url' => 'Node RPC URL',
+        'label_xno_price' => 'Price of 1 XNO',
+
+        'help_receive_address' => 'The nano_ account that receives payments.',
+        'help_rpc_url' => 'URL of a Nano node RPC endpoint used to confirm payments, e.g. http://127.0.0.1:7076',
+        'help_xno_price' => 'The price of 1 XNO in your store currency, used to convert order totals. Keep it up to date.',
+
+        'alert_invalid_address' => 'The receiving account is not a valid Nano address.',
+        'alert_payment_not_received' => 'Your Nano payment has not been received yet. Please wait a few seconds after sending it and try again.',
+        'alert_node_error' => 'Sorry, the Nano payment could not be verified right now. Please try again later.',
+    ],
 ];
