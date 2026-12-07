@@ -28,6 +28,7 @@
         @else
             <div class="square-ccbox">
                 <div id="square-card-element"></div>
+                <div id="square-card-errors" class="text-danger" role="alert"></div>
                 @if ($paymentMethod->supportsPaymentProfiles() && $order->customer)
                     <div class="form-check mt-2">
                         <input

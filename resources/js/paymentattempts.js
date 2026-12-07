@@ -1,82 +1,46 @@
-+function ($) {
+/*
+ * Payment attempts form widget
+ *
+ * Opens the refund record editor modal when a [data-control="refund"] button is clicked.
+ *
+ * Data API: <div data-control="payment-attempts" data-alias="...">
+ */
+// Leading semicolon: this file is concatenated with others that may lack a trailing one
+;(function () {
     "use strict";
 
-    var PaymentAttempts = function (element, options) {
-        this.$el = $(element)
-        this.options = options
-        this.editorModal = null
+    class PaymentAttempts {
+        constructor(element, options) {
+            this.el = element
+            this.options = options
 
-        this.init()
-    }
+            this.init()
+        }
 
-    PaymentAttempts.prototype.constructor = PaymentAttempts
+        init() {
+            ti.on(this.el, 'click.ti.paymentAttempts', '[data-control="refund"]', (event, target) => this.loadRecordForm(event, target))
+        }
 
-    PaymentAttempts.prototype.dispose = function () {
-        this.editorModal.remove()
-        this.editorModal = null
-    }
+        dispose() {
+            ti.off(this.el, '.ti.paymentAttempts')
+            ti.widget.forget(this.el, 'paymentAttempts')
+            this.el = null
+        }
 
-    PaymentAttempts.prototype.init = function () {
-        this.$el.on('click', '[data-control="refund"]', $.proxy(this.loadRecordForm, this))
-    }
-
-    PaymentAttempts.prototype.loadRecordForm = function (event) {
-        var $button = $(event.currentTarget)
-
-        new $.ti.recordEditor.modal({
-            alias: this.options.alias,
-            recordId: $button.data('logId'),
-            onSave: function () {
-                this.hide()
-            },
-            onLoad: function () {
-            }
-        })
-    }
-
-    // EVENT HANDLERS
-    // ============================
-
-    PaymentAttempts.prototype.onControlClick = function (event) {
-        this.loadRecordForm(event)
+        loadRecordForm(event, button) {
+            new ti.recordEditor.modal({
+                alias: this.options.alias,
+                recordId: ti.utils.data(button, 'logId'),
+                onSave() {
+                    this.hide()
+                },
+            })
+        }
     }
 
     PaymentAttempts.DEFAULTS = {
-        alias: undefined
+        alias: undefined,
     }
 
-    // FormTable PLUGIN DEFINITION
-    // ============================
-
-    var old = $.fn.paymentAttempts
-
-    $.fn.paymentAttempts = function (option) {
-        var args = Array.prototype.slice.call(arguments, 1), result
-        this.each(function () {
-            var $this = $(this)
-            var data = $this.data('ti.paymentAttempts')
-            var options = $.extend({}, PaymentAttempts.DEFAULTS, $this.data(), typeof option == 'object' && option)
-            if (!data) $this.data('ti.paymentAttempts', (data = new PaymentAttempts(this, options)))
-            if (typeof option == 'string') result = data[option].apply(data, args)
-            if (typeof result != 'undefined') return false
-        })
-
-        return result ? result : this
-    }
-
-    $.fn.paymentAttempts.Constructor = PaymentAttempts
-
-    // PaymentAttempts NO CONFLICT
-    // =================
-
-    $.fn.paymentAttempts.noConflict = function () {
-        $.fn.paymentAttempts = old
-        return this
-    }
-
-    // PaymentAttempts DATA-API
-    // ===============
-    $(document).render(function () {
-        $('[data-control="payment-attempts"]').paymentAttempts()
-    })
-}(window.jQuery);
+    ti.widget('paymentAttempts', PaymentAttempts, {selector: '[data-control="payment-attempts"]'})
+})();

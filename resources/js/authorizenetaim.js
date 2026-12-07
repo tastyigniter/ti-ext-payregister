@@ -1,113 +1,185 @@
-+function ($) {
+/*
+ * Authorize.Net (Accept Hosted UI) payment form (storefront checkout, plain JS — no jQuery or window.ti)
+ *
+ * Loads Accept.js/AcceptUI.js, shows the hosted card form when the theme's checkout form is
+ * submitted with Authorize.Net selected, then resubmits with the returned opaque data.
+ *
+ * Events:
+ * - handleAuthorizeNetAimResponse (window) - detail: {response}; dispatched by the AcceptUI response callback
+ */
+// Leading semicolon: this file is concatenated with others that may lack a trailing one
+;(function () {
     "use strict"
 
+    // Already loaded
+    if (window.AuthorizeNetAim !== undefined)
+        return
+
+    // Callback named in the AcceptUI button's data-responseHandler attribute
     window.authorizeNetAimResponseHandler = function (response) {
-        var event = jQuery.Event('handleAuthorizeNetAimResponse');
-        jQuery(window).trigger(event, response);
+        window.dispatchEvent(new CustomEvent('handleAuthorizeNetAimResponse', {detail: {response}}))
     }
 
-    var AuthorizeNetAim = function (element, options) {
-        this.$el = $(element)
-        this.options = options || {}
-        this.$checkoutForm = this.$el.closest('[data-control="checkout"]')
+    let current = null
 
-        this.init()
-    }
+    class AuthorizeNetAim {
+        constructor(element, options) {
+            this.el = element
+            this.options = options || {}
+            this.checkoutContainer = this.el.closest('[data-control="checkout"]')
+            this.checkoutForm = this.checkoutContainer ? this.checkoutContainer.querySelector('form') : null
+            this.acceptJsLoaded = false
 
-    AuthorizeNetAim.prototype.init = function () {
-        if (this.$checkoutForm.checkout('selectedPaymentInput').val() !== 'authorizenetaim') return
+            this.submitHandler = (event) => this.showForm(event)
+            this.responseListener = (event) => this.responseHandler(event, event.detail.response)
 
-        this.$acceptButton = this.$checkoutForm.find(this.options.btnSelector)
+            this.init()
+        }
 
-        if (this.$acceptButton.length < 1) return
+        dispose() {
+            if (this.checkoutForm) this.checkoutForm.removeEventListener('ti:checkout.submit', this.submitHandler)
+            window.removeEventListener('handleAuthorizeNetAimResponse', this.responseListener)
+        }
 
-        if (this.$acceptButton.attr('data-clientKey').length < 1
-            || this.$acceptButton.attr('data-apiLoginID').length < 1
-        ) throw new Error('Missing Authorize.Net client key or API Login ID')
+        init() {
+            if (!this.checkoutForm || selectedPaymentCode(this.checkoutContainer) !== 'authorizenetaim') return
 
-        var self = this
-        this.loadScripts().done(function () {
-            self.$checkoutForm.on('submitCheckoutForm', $.proxy(self.showForm, self))
-            $(window).on('handleAuthorizeNetAimResponse', $.proxy(self.responseHandler, self))
+            this.acceptButton = this.checkoutContainer.querySelector(this.options.buttonSelector)
 
-            self.acceptJsLoaded = true;
-        })
-    }
+            if (!this.acceptButton) return
 
-    AuthorizeNetAim.prototype.loadScripts = function () {
-        return $.when(
-            $.getScript(this.options.acceptJsEndpoint+'/v1/Accept.js'),
-            $.getScript(this.options.acceptJsEndpoint+'/v3/AcceptUI.js')
-        );
-    }
+            if (!(this.acceptButton.getAttribute('data-clientKey') || '').length
+                || !(this.acceptButton.getAttribute('data-apiLoginID') || '').length
+            ) throw new Error('Missing Authorize.Net client key or API Login ID')
 
-    AuthorizeNetAim.prototype.showForm = function (event) {
-        console.log(this.$checkoutForm.checkout('selectedPaymentInput').val())
-        if (this.$checkoutForm.checkout('selectedPaymentInput').val() !== 'authorizenetaim') return
+            if (current) current.dispose()
+            current = this
 
-        // Prevent the form from submitting with the default action
-        event.preventDefault()
+            this.loadScripts().then(() => {
+                if (current !== this) return
 
-        $("#AcceptUIContainer").addClass('show');
-        $("#AcceptUIBackground").addClass('show');
-    }
+                this.checkoutForm.addEventListener('ti:checkout.submit', this.submitHandler)
+                window.addEventListener('handleAuthorizeNetAimResponse', this.responseListener)
 
-    AuthorizeNetAim.prototype.hideForm = function () {
-        $("#AcceptUIContainer").addClass('show');
-        $("#AcceptUIBackground").addClass('show');
-    }
+                this.acceptJsLoaded = true
+            })
+        }
 
-    AuthorizeNetAim.prototype.responseHandler = function (event, response) {
-        var $form = this.$checkoutForm,
-            $errorSelector = $form.find(this.options.errorSelector)
+        loadScripts() {
+            return Promise.all([
+                loadScript(this.options.acceptJsEndpoint+'/v1/Accept.js'),
+                loadScript(this.options.acceptJsEndpoint+'/v3/AcceptUI.js'),
+            ])
+        }
 
-        console.log(this.$checkoutForm.checkout('selectedPaymentInput').val())
-        if (this.$checkoutForm.checkout('selectedPaymentInput').val() !== 'authorizenetaim') return
+        showForm(event) {
+            if (selectedPaymentCode(this.checkoutContainer) !== 'authorizenetaim') return
 
-        if (response.messages.resultCode === "Error") {
-            var i = 0;
-            while (i < response.messages.message.length) {
-                $errorSelector.html(response.messages.message[i].code+": "+
-                    response.messages.message[i].text)
-                i = i+1;
+            // Prevent the form from submitting with the default action
+            event.preventDefault()
+
+            this.checkoutContainer.querySelector(this.options.errorSelector)?.replaceChildren()
+
+            document.getElementById('AcceptUIContainer')?.classList.add('show')
+            document.getElementById('AcceptUIBackground')?.classList.add('show')
+        }
+
+        hideForm() {
+            document.getElementById('AcceptUIContainer')?.classList.remove('show')
+            document.getElementById('AcceptUIBackground')?.classList.remove('show')
+        }
+
+        responseHandler(event, response) {
+            const form = this.checkoutForm,
+                errorElement = this.checkoutContainer.querySelector(this.options.errorSelector)
+
+            if (selectedPaymentCode(this.checkoutContainer) !== 'authorizenetaim') return
+
+            if (response.messages.resultCode === "Error") {
+                if (errorElement) {
+                    errorElement.replaceChildren(...response.messages.message.map((message) => {
+                        const line = document.createElement('div')
+                        line.textContent = message.code+': '+message.text
+                        return line
+                    }))
+                }
+
+                this.hideForm()
+            } else {
+                setInputValue(form, 'authorizenetaim_DataDescriptor', response.opaqueData.dataDescriptor)
+                setInputValue(form, 'authorizenetaim_DataValue', response.opaqueData.dataValue)
+
+                // Stop intercepting and resubmit so the theme completes the checkout
+                form.removeEventListener('ti:checkout.submit', this.submitHandler)
+                form.requestSubmit()
             }
-
-            this.hideForm()
-        } else {
-            $form.find('input[name="authorizenetaim_DataDescriptor"]').val(response.opaqueData.dataDescriptor)
-            $form.find('input[name="authorizenetaim_DataValue"]').val(response.opaqueData.dataValue)
-
-            // Switch back to default to submit form
-            $form.unbind('submitCheckoutForm').submit()
         }
     }
 
     AuthorizeNetAim.DEFAULTS = {
         acceptJsEndpoint: undefined,
-        btnSelector: '.AcceptUI',
+        buttonSelector: '.AcceptUI',
         errorSelector: '#authorizenetaim-errors',
     }
 
-    // PLUGIN DEFINITION
+    // HELPERS
     // ============================
 
-    var old = $.fn.authorizeNetAim
-
-    $.fn.authorizeNetAim = function (option) {
-        var $this = $(this).first()
-        var options = $.extend(true, {}, AuthorizeNetAim.DEFAULTS, $this.data(), typeof option == 'object' && option)
-
-        return new AuthorizeNetAim($this, options)
+    function selectedPaymentCode(container) {
+        if (!container) return null
+        const name = container.dataset.paymentInputName || 'payment'
+        const input = container.querySelector('input[name="'+name+'"]:checked')
+        return input ? input.value : null
     }
 
-    $.fn.authorizeNetAim.Constructor = AuthorizeNetAim
-
-    $.fn.authorizeNetAim.noConflict = function () {
-        $.fn.booking = old
-        return this
+    function setInputValue(form, name, value) {
+        const input = form.querySelector('input[name="'+name+'"]')
+        if (input) input.value = value
     }
 
-    $(document).render(function () {
-        $('#authorizeNetAimPaymentForm').authorizeNetAim()
-    })
-}(window.jQuery)
+    const loadedScripts = {}
+
+    function loadScript(src) {
+        if (!loadedScripts[src]) {
+            loadedScripts[src] = new Promise((resolve, reject) => {
+                const script = document.createElement('script')
+                script.src = src
+                script.onload = () => resolve()
+                script.onerror = () => {
+                    delete loadedScripts[src]
+                    reject(new Error('Failed to load '+src))
+                }
+                document.head.append(script)
+            })
+        }
+
+        return loadedScripts[src]
+    }
+
+    function dataOptions(element) {
+        const options = {}
+        Object.keys(element.dataset).forEach((key) => {
+            const value = element.dataset[key]
+            try {
+                options[key] = JSON.parse(value)
+            } catch (e) {
+                options[key] = value
+            }
+        })
+        return options
+    }
+
+    // INIT
+    // ============================
+
+    window.AuthorizeNetAim = AuthorizeNetAim
+
+    function render() {
+        const element = document.getElementById('authorizeNetAimPaymentForm')
+        if (!element) return
+
+        new AuthorizeNetAim(element, Object.assign({}, AuthorizeNetAim.DEFAULTS, dataOptions(element)))
+    }
+
+    document.addEventListener('render', render)
+})();
