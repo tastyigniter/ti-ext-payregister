@@ -29,6 +29,7 @@ use Square\Types\CreateCustomerResponse;
 use Square\Types\CreatePaymentResponse;
 use Square\Types\GetCardResponse;
 use Square\Types\GetCustomerResponse;
+use Square\Types\Payment as SquarePayment;
 use Square\Types\PaymentRefund;
 use Square\Types\RefundPaymentResponse;
 
@@ -63,14 +64,11 @@ function squareApiException(string $detail, bool $jsonBody = false): SquareApiEx
     return new SquareApiException('API request failed', 400, $jsonBody ? json_encode($body) : $body);
 }
 
-function fakePaymentResponse(): CreatePaymentResponse
+function fakePaymentResponse(?string $status = 'COMPLETED'): CreatePaymentResponse
 {
-    $response = Mockery::mock(CreatePaymentResponse::class);
-    $response->shouldReceive('toJson')->andReturn(json_encode([
-        'payment' => ['id' => 'payment_id', 'status' => 'COMPLETED'],
-    ]));
-
-    return $response;
+    return new CreatePaymentResponse([
+        'payment' => new SquarePayment(['id' => 'payment_id', 'status' => $status]),
+    ]);
 }
 
 function fakeSquareCustomer(): \Square\Types\Customer
@@ -92,11 +90,11 @@ function fakeSquareCard(): Card
     return $card;
 }
 
-function setupSuccessfulPayment(SquareClient $client): void
+function setupSuccessfulPayment(SquareClient $client, ?string $status = 'COMPLETED'): void
 {
     $payments = Mockery::mock(PaymentsClient::class);
     $client->payments = $payments;
-    $payments->shouldReceive('create')->andReturn(fakePaymentResponse());
+    $payments->shouldReceive('create')->andReturn(fakePaymentResponse($status));
 }
 
 it('returns correct payment form view for square', function(): void {
@@ -366,6 +364,86 @@ it('throws exception if payment response fails', function(): void {
         'message' => 'Payment error -> Payment error',
         'is_success' => 0,
     ]);
+});
+
+it('rejects a square payment that is not completed or approved', function(?string $status): void {
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_access_token = 'test_access_token';
+    $order = Order::factory()
+        ->for(Customer::factory()->create(), 'customer')
+        ->for($this->payment, 'payment_method')
+        ->create(['order_total' => 100, 'processed' => 0]);
+
+    $client = setupSquareClient();
+    setupSuccessfulPayment($client, $status);
+
+    expect(fn() => $this->square->processPaymentForm(['square_card_nonce' => 'nonce'], $this->payment, $order))
+        ->toThrow(ApplicationException::class, 'Sorry, there was an error processing your payment. Please try again later');
+
+    $this->assertDatabaseHas('payment_logs', [
+        'order_id' => $order->order_id,
+        'message' => 'Payment error -> Unexpected payment status: '.($status ?? 'UNKNOWN'),
+        'is_success' => 0,
+        'is_refundable' => 0,
+    ]);
+    $this->assertDatabaseMissing('payment_logs', ['order_id' => $order->order_id, 'is_success' => 1]);
+    expect(PaymentLog::where('order_id', $order->order_id)->count())->toBe(1)
+        ->and(PaymentLog::where('order_id', $order->order_id)->first()->response['payment']['status'] ?? null)->toBe($status)
+        ->and($order->fresh()->isPaymentProcessed())->toBeFalse();
+})->with([
+    'pending' => ['PENDING'],
+    'failed' => ['FAILED'],
+    'canceled' => ['CANCELED'],
+    'missing status' => [null],
+]);
+
+it('marks an approved square payment as authorized and not refundable', function(): void {
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_access_token = 'test_access_token';
+    $order = Order::factory()
+        ->for(Customer::factory()->create(), 'customer')
+        ->for($this->payment, 'payment_method')
+        ->create(['order_total' => 100, 'processed' => 0]);
+
+    $client = setupSquareClient();
+    setupSuccessfulPayment($client, 'APPROVED');
+
+    $this->square->processPaymentForm(['square_card_nonce' => 'nonce'], $this->payment, $order);
+
+    $this->assertDatabaseHas('payment_logs', [
+        'order_id' => $order->order_id,
+        'message' => 'Payment authorized',
+        'is_success' => 1,
+        'is_refundable' => 0,
+    ]);
+    expect($order->fresh()->isPaymentProcessed())->toBeTrue();
+});
+
+it('rejects a pending square payment from a payment profile', function(): void {
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_access_token = 'test_access_token';
+    $order = Order::factory()
+        ->for(Customer::factory()->create(), 'customer')
+        ->for($this->payment, 'payment_method')
+        ->create(['order_total' => 100, 'processed' => 0]);
+    PaymentProfile::factory()->create([
+        'customer_id' => $order->customer->getKey(),
+        'payment_id' => $this->payment->getKey(),
+        'profile_data' => ['card_id' => 'card123', 'customer_id' => 'cust123'],
+    ]);
+
+    $client = setupSquareClient();
+    setupSuccessfulPayment($client, 'PENDING');
+
+    expect(fn() => $this->square->payFromPaymentProfile($order, []))
+        ->toThrow(ApplicationException::class, 'Sorry, there was an error processing your payment. Please try again later');
+
+    $this->assertDatabaseHas('payment_logs', [
+        'order_id' => $order->order_id,
+        'message' => 'Payment error -> Unexpected payment status: PENDING',
+        'is_success' => 0,
+    ]);
+    expect($order->fresh()->isPaymentProcessed())->toBeFalse();
 });
 
 it('throws exception when createOrFetchCustomer fails', function(): void {

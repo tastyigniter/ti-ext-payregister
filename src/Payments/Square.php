@@ -163,9 +163,9 @@ class Square extends BasePaymentGateway
         try {
             $response = $this->createPayment($fields, $order, $host);
 
-            $this->handlePaymentResponse($response, $order, $host, $fields, true);
-
-            return;
+            if ($this->handlePaymentResponse($response, $order, $host, $fields, true)) {
+                return;
+            }
         } catch (SquareApiException $ex) {
             $order->logPaymentAttempt('Payment error -> '.$this->squareErrorDetail($ex), 0, $fields, $this->exceptionBody($ex));
         } catch (Exception $ex) {
@@ -214,9 +214,9 @@ class Square extends BasePaymentGateway
         try {
             $response = $this->createPayment($fields, $order, $host);
 
-            $this->handlePaymentResponse($response, $order, $host, $fields, true);
-
-            return;
+            if ($this->handlePaymentResponse($response, $order, $host, $fields, true)) {
+                return;
+            }
         } catch (SquareApiException $ex) {
             $order->logPaymentAttempt('Payment error -> '.$this->squareErrorDetail($ex), 0, $fields, $this->exceptionBody($ex));
         } catch (Exception $ex) {
@@ -418,11 +418,32 @@ class Square extends BasePaymentGateway
         return $fields;
     }
 
-    protected function handlePaymentResponse(CreatePaymentResponse $response, Order $order, Payment $host, array $fields, bool $isRefundable = false): void
+    /**
+     * Marks the order as paid only when Square reports the payment as COMPLETED or APPROVED.
+     * Any other status (e.g. PENDING from asynchronous sources such as ACH) is logged as a
+     * failed attempt and leaves the order unprocessed. Returns whether the payment was accepted.
+     */
+    protected function handlePaymentResponse(CreatePaymentResponse $response, Order $order, Payment $host, array $fields, bool $isRefundable = false): bool
     {
-        $order->logPaymentAttempt('Payment successful', 1, $fields, $this->responsePayload($response), $isRefundable);
+        $payload = $this->responsePayload($response);
+        $status = $response->getPayment()?->getStatus();
+
+        if (!in_array($status, ['COMPLETED', 'APPROVED'], true)) {
+            $order->logPaymentAttempt('Payment error -> Unexpected payment status: '.($status ?? 'UNKNOWN'), 0, $fields, $payload);
+
+            return false;
+        }
+
+        if ($status === 'APPROVED') {
+            $order->logPaymentAttempt('Payment authorized', 1, $fields, $payload);
+        } else {
+            $order->logPaymentAttempt('Payment successful', 1, $fields, $payload, $isRefundable);
+        }
+
         $order->updateOrderStatus($host->order_status, ['notify' => false]);
         $order->markAsPaymentProcessed();
+
+        return true;
     }
 
     protected function handleUpdatePaymentProfile($customer, array $data)
