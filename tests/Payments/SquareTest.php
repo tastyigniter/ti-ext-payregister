@@ -97,6 +97,12 @@ function setupSuccessfulPayment(SquareClient $client, ?string $status = 'COMPLET
     $payments->shouldReceive('create')->andReturn(fakePaymentResponse($status));
 }
 
+it('labels the test location id rule with the test label', function(): void {
+    $rules = collect($this->square->getConfigRules())->keyBy(0);
+
+    expect($rules['test_location_id'][1])->toBe('lang:igniter.payregister::default.square.label_test_location_id');
+});
+
 it('returns correct payment form view for square', function(): void {
     expect(Square::$paymentFormView)->toBe('igniter.payregister::_partials.square.payment_form');
 });
