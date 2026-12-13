@@ -620,7 +620,8 @@ it('throws exception when refund response fails', function(): void {
         'extra_field' => 'extra_value',
     ]);
 
-    $this->square->processRefundForm(['refund_type' => 'full'], $order, $paymentLog);
+    expect(fn() => $this->square->processRefundForm(['refund_type' => 'full'], $order, $paymentLog))
+        ->toThrow(ApplicationException::class, 'Refund failed');
 
     $this->assertDatabaseHas('payment_logs', [
         'order_id' => $order->order_id,
@@ -643,7 +644,8 @@ it('logs a refund failure when the refund request throws', function(): void {
     $refunds->shouldReceive('refundPayment')->andThrow(new Exception('Network down'))->once();
     $client->refunds = $refunds;
 
-    $this->square->processRefundForm(['refund_type' => 'full'], $order, $paymentLog);
+    expect(fn() => $this->square->processRefundForm(['refund_type' => 'full'], $order, $paymentLog))
+        ->toThrow(ApplicationException::class, 'Refund failed');
 
     $this->assertDatabaseHas('payment_logs', [
         'order_id' => $order->order_id,

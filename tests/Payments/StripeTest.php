@@ -815,7 +815,8 @@ it('throws exception when refund response fails', function(): void {
         'status' => 'failed',
     ], 'post');
 
-    $this->stripe->processRefundForm(['refund_type' => 'full'], $order, $paymentLog);
+    expect(fn() => $this->stripe->processRefundForm(['refund_type' => 'full'], $order, $paymentLog))
+        ->toThrow(ApplicationException::class, 'Refund failed');
 
     $this->assertDatabaseHas('payment_logs', [
         'order_id' => $order->order_id,
