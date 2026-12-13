@@ -82,5 +82,6 @@ return [
         ['order_fee', 'lang:igniter.payregister::default.label_order_fee', 'nullable|currency'],
         ['order_total', 'lang:igniter.payregister::default.label_order_total', 'nullable|currency'],
         ['order_status', 'lang:igniter.payregister::default.label_order_status', 'nullable|integer'],
+        ['capture_status', 'lang:igniter.payregister::default.label_capture_status', 'nullable|integer'],
     ],
 ];

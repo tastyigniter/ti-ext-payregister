@@ -41,6 +41,12 @@ it('requires the api credentials in its settings', function(): void {
     }
 });
 
+it('validates the capture status so it is saved', function(): void {
+    $rules = collect($this->authorizeNetAim->getConfigRules())->keyBy(0);
+
+    expect($rules['capture_status'][2])->toBe('nullable|integer');
+});
+
 it('returns hidden fields with default values', function(): void {
     $gateway = new AuthorizeNetAim;
 
