@@ -33,6 +33,14 @@ it('returns correct fields config for authorizenet', function(): void {
     expect($this->authorizeNetAim->defineFieldsConfig())->toBe('igniter.payregister::/models/authorizenetaim');
 });
 
+it('requires the api credentials in its settings', function(): void {
+    $rules = collect($this->authorizeNetAim->getConfigRules())->keyBy(0);
+
+    foreach (['api_login_id', 'client_key', 'transaction_key'] as $field) {
+        expect($rules[$field][2])->toBe('required|string');
+    }
+});
+
 it('returns hidden fields with default values', function(): void {
     $gateway = new AuthorizeNetAim;
 
