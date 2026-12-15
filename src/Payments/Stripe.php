@@ -651,6 +651,8 @@ class Stripe extends BasePaymentGateway
         } catch (Exception $e) {
             logger()->error($e);
             $order->logPaymentAttempt('Refund failed -> '.$e->getMessage(), 0, $fields, []);
+
+            throw new ApplicationException('Refund failed', (int)$e->getCode(), $e);
         }
     }
 

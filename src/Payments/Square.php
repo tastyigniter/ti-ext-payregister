@@ -344,9 +344,13 @@ class Square extends BasePaymentGateway
         } catch (SquareApiException $e) {
             logger()->error($e);
             $order->logPaymentAttempt('Refund failed -> Refund failed', 0, $fields, []);
+
+            throw new ApplicationException('Refund failed', (int)$e->getCode(), $e);
         } catch (Exception $e) {
             logger()->error($e);
             $order->logPaymentAttempt('Refund failed -> '.$e->getMessage(), 0, $fields, []);
+
+            throw new ApplicationException('Refund failed', (int)$e->getCode(), $e);
         }
     }
 

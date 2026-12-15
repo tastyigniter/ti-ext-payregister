@@ -150,6 +150,24 @@ it('creates payment', function(): void {
     expect(Payment::where('name', 'Created Payment')->exists())->toBeTrue();
 });
 
+it('validates the payment form when no gateway is chosen', function(): void {
+    actingAsSuperUser()
+        ->post(route('igniter.payregister.payments', ['slug' => 'create']), [
+            'Payment' => [
+                'name' => '',
+                'code' => '',
+                'payment' => '',
+                'is_default' => 0,
+                'priority' => 1,
+                'status' => 1,
+            ],
+        ], [
+            'X-Requested-With' => 'XMLHttpRequest',
+            'X-IGNITER-REQUEST-HANDLER' => 'onSave',
+        ])
+        ->assertJsonStructure(['X_IGNITER_ERROR_FIELDS' => ['payment', 'name', 'code']]);
+});
+
 it('updates payment', function(): void {
     $payment = Payment::factory()->create();
 

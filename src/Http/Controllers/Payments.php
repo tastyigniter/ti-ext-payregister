@@ -150,9 +150,10 @@ class Payments extends AdminController
 
     public function formBeforeCreate($model): void
     {
-        throw_unless(strlen((string)($code = post('Payment.payment'))),
-            new FlashException(lang('igniter.payregister::default.alert_invalid_code')),
-        );
+        // With no gateway chosen, leave it to the form validation to say the field is required.
+        if (!strlen((string)($code = post('Payment.payment')))) {
+            return;
+        }
 
         $paymentGateway = resolve(PaymentGateways::class)->findGateway($code);
 
