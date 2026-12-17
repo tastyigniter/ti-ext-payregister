@@ -17,7 +17,8 @@ class CaptureAuthorizedPayment
             return;
         }
 
-        if (!in_array(WithAuthorizedPayment::class, class_uses($paymentMethod->getGatewayClass()))) {
+        $gatewayClass = $paymentMethod->getGatewayClass();
+        if (!$gatewayClass || !in_array(WithAuthorizedPayment::class, class_uses($gatewayClass))) {
             return;
         }
 

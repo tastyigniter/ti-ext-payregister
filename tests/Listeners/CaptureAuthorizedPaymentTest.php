@@ -45,6 +45,14 @@ it('does nothing if payment method does not use WithAuthorizedPayment', function
     expect($result)->toBeNull();
 });
 
+it('does nothing if payment method has no gateway class', function(): void {
+    $this->paymentMethod->class_name = null;
+
+    $result = $this->listener->handle($this->order, $this->statusHistory);
+
+    expect($result)->toBeNull();
+});
+
 it('does nothing if shouldCapturePayment returns false', function(): void {
     $paymentMethod = Mockery::mock(Payment::class)->makePartial();
     $paymentMethod->shouldReceive('getGatewayClass')->andReturn(TestPaymentWithAuthorized::class);
