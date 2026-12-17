@@ -3,10 +3,13 @@
 declare(strict_types=1);
 
 use Rector\CodingStyle\Rector\Catch_\CatchExceptionNameMatchingTypeRector;
-use Rector\CodingStyle\Rector\ClassMethod\NewlineBeforeNewAssignSetRector;
 use Rector\Config\RectorConfig;
 use Rector\TypeDeclaration\Rector\ClassMethod\ReturnNeverTypeRector;
 use Rector\TypeDeclaration\Rector\ClassMethod\ReturnTypeFromStrictNewArrayRector;
+use RectorLaravel\Rector\Class_\AddExtendsAnnotationToModelFactoriesRector;
+use RectorLaravel\Rector\Class_\PropertyDeferToDeferrableProviderToRector;
+use RectorLaravel\Rector\ClassMethod\MigrateToSimplifiedAttributeRector;
+use RectorLaravel\Rector\ClassMethod\ScopeNamedClassMethodToScopeAttributedClassMethodRector;
 
 return RectorConfig::configure()
     ->withPaths([
@@ -17,12 +20,16 @@ return RectorConfig::configure()
     ])
     ->withImportNames(removeUnusedImports: true)
     ->withSkip([
+        PropertyDeferToDeferrableProviderToRector::class,
+        AddExtendsAnnotationToModelFactoriesRector::class,
+        ScopeNamedClassMethodToScopeAttributedClassMethodRector::class,
+        MigrateToSimplifiedAttributeRector::class,
         CatchExceptionNameMatchingTypeRector::class,
         ReturnNeverTypeRector::class,
         ReturnTypeFromStrictNewArrayRector::class,
-        NewlineBeforeNewAssignSetRector::class,
     ])
     ->withPhpSets(php83: true)
+    ->withComposerBased(laravel: true, pest: true)
     ->withPreparedSets(
         deadCode: true,
         codeQuality: true,

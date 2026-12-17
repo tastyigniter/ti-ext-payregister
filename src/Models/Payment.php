@@ -16,6 +16,8 @@ use Igniter\PayRegister\Models\Casts\EncryptedJsonArray;
 use Igniter\System\Models\Concerns\Defaultable;
 use Igniter\System\Models\Concerns\Switchable;
 use Igniter\User\Models\Customer;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 
@@ -42,6 +44,8 @@ use Illuminate\Support\Carbon;
  * @mixin Model
  * @mixin BasePaymentGateway
  */
+#[Fillable(['name', 'code', 'class_name', 'description', 'data', 'priority', 'status', 'is_default'])]
+#[Table(name: 'payments', key: 'payment_id')]
 class Payment extends Model
 {
     use Defaultable;
@@ -52,24 +56,7 @@ class Payment extends Model
 
     public const string SORT_ORDER = 'priority';
 
-    /**
-     * @var string The database table name
-     */
-    protected $table = 'payments';
-
-    /**
-     * @var string The database table primary key
-     */
-    protected $primaryKey = 'payment_id';
-
-    protected $fillable = ['name', 'code', 'class_name', 'description', 'data', 'priority', 'status', 'is_default'];
-
     public $timestamps = true;
-
-    protected $casts = [
-        'data' => EncryptedJsonArray::class,
-        'priority' => 'integer',
-    ];
 
     protected $purgeable = ['payment'];
 
@@ -271,5 +258,13 @@ class Payment extends Model
         $gatewayObj->deletePaymentProfile($customer, $profile);
 
         $profile->delete();
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'data' => EncryptedJsonArray::class,
+            'priority' => 'integer',
+        ];
     }
 }

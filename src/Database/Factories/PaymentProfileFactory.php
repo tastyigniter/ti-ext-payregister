@@ -8,6 +8,9 @@ use Igniter\PayRegister\Models\PaymentProfile;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Override;
 
+/**
+ * @extends Factory<PaymentProfile>
+ */
 class PaymentProfileFactory extends Factory
 {
     protected $model = PaymentProfile::class;
