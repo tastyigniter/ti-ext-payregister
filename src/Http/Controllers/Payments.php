@@ -14,7 +14,9 @@ use Igniter\Flame\Exception\FlashException;
 use Igniter\PayRegister\Classes\PaymentGateways;
 use Igniter\PayRegister\Models\Payment;
 use Igniter\System\Helpers\ValidationHelper;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Redirect;
 
 class Payments extends AdminController
 {
@@ -89,6 +91,84 @@ class Payments extends AdminController
         }
 
         return $this->asExtension(ListController::class)->refreshList('list');
+    }
+
+    /**
+     * Sends the admin to the TastyIgniter OAuth broker to connect the gateway's provider account.
+     */
+    public function connect($context, ?string $paymentCode = null): RedirectResponse
+    {
+        $gateway = $this->findConnectGateway($paymentCode);
+
+        session()->put($this->connectStateKey($paymentCode), $state = str_random(40));
+
+        return Redirect::to($gateway->connectAuthorizeUrl(
+            admin_url('payments/token/'.$paymentCode.'?state=').$state,
+        ));
+    }
+
+    /**
+     * The broker redirects back here with the authorization code to exchange for tokens.
+     */
+    public function token($context, ?string $paymentCode = null): RedirectResponse
+    {
+        $gateway = $this->findConnectGateway($paymentCode);
+        $state = session()->pull($this->connectStateKey($paymentCode));
+
+        try {
+            if (strlen($errorMessage = (string)input('error_message')) !== 0) {
+                throw new FlashException($errorMessage);
+            }
+
+            throw_if(
+                !is_string($state) || !hash_equals($state, (string)input('state')),
+                new FlashException(lang('igniter.payregister::default.alert_connect_invalid_state')),
+            );
+
+            throw_unless(
+                strlen($code = (string)input('code')),
+                new FlashException(lang('igniter.payregister::default.alert_connect_missing_code')),
+            );
+
+            $gateway->exchangeConnectCode($code);
+
+            flash()->success(lang('igniter.payregister::default.alert_connect_success'));
+        } catch (Exception $exception) {
+            flash()->error($exception->getMessage());
+        }
+
+        return Redirect::to(admin_url('payments/edit/'.$paymentCode));
+    }
+
+    public function edit_onDisconnect($context, ?string $paymentCode = null): RedirectResponse
+    {
+        $gateway = $this->findConnectGateway($paymentCode);
+
+        if ($gateway->disconnect()) {
+            flash()->success(lang('igniter.payregister::default.alert_disconnect_success'));
+        } else {
+            flash()->warning(lang('igniter.payregister::default.alert_disconnect_not_revoked'));
+        }
+
+        return Redirect::to(admin_url('payments/edit/'.$paymentCode));
+    }
+
+    protected function findConnectGateway(?string $paymentCode): mixed
+    {
+        $payment = strlen((string)$paymentCode) ? Payment::query()->where('code', $paymentCode)->first() : null;
+        $gateway = $payment instanceof Payment ? $payment->getGatewayObject() : null;
+
+        throw_unless(
+            is_object($gateway) && method_exists($gateway, 'supportsConnect') && $gateway->supportsConnect(),
+            new FlashException(lang('igniter.payregister::default.alert_connect_not_supported')),
+        );
+
+        return $gateway;
+    }
+
+    protected function connectStateKey(string $paymentCode): string
+    {
+        return 'igniter.payregister.connect.'.$paymentCode;
     }
 
     public function listOverrideColumnValue($record, $column, $alias = null): void

@@ -10,6 +10,7 @@ use Igniter\Flame\Exception\ApplicationException;
 use Igniter\Main\Classes\MainController;
 use Igniter\PayRegister\Classes\BasePaymentGateway;
 use Igniter\PayRegister\Concerns\WithAuthorizedPayment;
+use Igniter\PayRegister\Concerns\WithConnectedAccount;
 use Igniter\PayRegister\Concerns\WithPaymentProfile;
 use Igniter\PayRegister\Concerns\WithPaymentRefund;
 use Igniter\PayRegister\Jobs\ProcessStripeWebhookJob;
@@ -32,6 +33,7 @@ class Stripe extends BasePaymentGateway
 {
     use SessionMaker;
     use WithAuthorizedPayment;
+    use WithConnectedAccount;
     use WithPaymentProfile;
     use WithPaymentRefund;
 
@@ -73,13 +75,51 @@ class Stripe extends BasePaymentGateway
         return (bool)$this->model->offsite_enabled;
     }
 
+    public function isLiveMode(): bool
+    {
+        return !$this->isTestMode();
+    }
+
+    public function connectProvider(): string
+    {
+        return 'stripe';
+    }
+
+    public function connectScopes(): array
+    {
+        return ['read_write'];
+    }
+
+    public function connectedAccountId(): ?string
+    {
+        return $this->connectionData('stripe_user_id');
+    }
+
+    protected function connectionDataKeys(): array
+    {
+        return ['stripe_user_id', 'stripe_publishable_key', 'livemode', 'scope'];
+    }
+
+    protected function connectedFields(): array
+    {
+        return ['live_secret_key', 'live_publishable_key'];
+    }
+
     public function getPublishableKey()
     {
+        if ($this->usesConnectedAccount() && ($publishableKey = $this->connectionData('stripe_publishable_key'))) {
+            return $publishableKey;
+        }
+
         return $this->isTestMode() ? $this->model->test_publishable_key : $this->model->live_publishable_key;
     }
 
     public function getSecretKey()
     {
+        if ($this->usesConnectedAccount()) {
+            return $this->connectedAccessToken();
+        }
+
         return $this->isTestMode() ? $this->model->test_secret_key : $this->model->live_secret_key;
     }
 

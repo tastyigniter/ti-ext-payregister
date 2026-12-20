@@ -8,6 +8,12 @@ return [
             'type' => 'partial',
             'path' => 'igniter.payregister::stripe.info',
         ],
+        'connection' => [
+            'label' => 'lang:igniter.payregister::default.label_connection',
+            'type' => 'partial',
+            'path' => 'igniter.payregister::connect.field',
+            'comment' => 'lang:igniter.payregister::default.help_connection',
+        ],
         'offsite_enabled' => [
             'label' => 'lang:igniter.payregister::default.stripe.label_offsite_enabled',
             'type' => 'switch',

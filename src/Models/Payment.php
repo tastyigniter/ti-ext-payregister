@@ -105,7 +105,9 @@ class Payment extends Model
     {
         $data = [];
         $attributes = $this->getAttributes();
-        foreach ($this->getConfigFields() ?: [] as $name => $config) {
+        // connection_data holds the tokens from a connected provider account and is not a form field
+        $names = array_merge(array_keys($this->getConfigFields() ?: []), ['connection_data']);
+        foreach ($names as $name) {
             if (array_key_exists($name, $attributes)) {
                 $data[$name] = $attributes[$name];
                 unset($this->attributes[$name]);

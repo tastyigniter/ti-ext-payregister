@@ -8,6 +8,7 @@ use Exception;
 use Igniter\Cart\Models\Order;
 use Igniter\Flame\Exception\ApplicationException;
 use Igniter\PayRegister\Classes\BasePaymentGateway;
+use Igniter\PayRegister\Concerns\WithConnectedAccount;
 use Igniter\PayRegister\Concerns\WithPaymentRefund;
 use Igniter\PayRegister\Models\Payment;
 use Igniter\PayRegister\Models\PaymentLog;
@@ -22,6 +23,7 @@ use Override;
 
 class Mollie extends BasePaymentGateway
 {
+    use WithConnectedAccount;
     use WithPaymentRefund;
 
     public static ?string $paymentFormView = 'igniter.payregister::_partials.mollie.payment_form';
@@ -49,6 +51,87 @@ class Mollie extends BasePaymentGateway
     public function getApiKey()
     {
         return $this->isTestMode() ? $this->model->test_api_key : $this->model->live_api_key;
+    }
+
+    public function isLiveMode(): bool
+    {
+        return !$this->isTestMode();
+    }
+
+    public function connectProvider(): string
+    {
+        return 'mollie';
+    }
+
+    public function connectScopes(): array
+    {
+        return [
+            'payments.read', 'payments.write',
+            'refunds.read', 'refunds.write',
+            'customers.read', 'customers.write',
+            'profiles.read', 'organizations.read',
+        ];
+    }
+
+    public function connectedAccountId(): ?string
+    {
+        return $this->connectionData('organization_id');
+    }
+
+    protected function connectionDataKeys(): array
+    {
+        return ['organization_id'];
+    }
+
+    protected function connectedFields(): array
+    {
+        return ['live_api_key'];
+    }
+
+    protected function connectedFieldOverrides(): array
+    {
+        return [
+            'live_profile_id' => [
+                'label' => 'lang:igniter.payregister::default.label_live_profile_id',
+                'type' => 'select',
+                'comment' => 'lang:igniter.payregister::default.help_live_profile_id',
+                'trigger' => [
+                    'action' => 'show',
+                    'field' => 'transaction_mode',
+                    'condition' => 'value[live]',
+                ],
+            ],
+        ];
+    }
+
+    protected function connectedRules(): array
+    {
+        return [
+            ['live_profile_id', 'lang:igniter.payregister::default.label_live_profile_id', 'nullable|required_if:transaction_mode,live|string'],
+        ];
+    }
+
+    /**
+     * Website profiles of the connected Mollie organization, for the live profile dropdown.
+     * Always reads with the connected token, even while the gateway is in test mode.
+     */
+    public function getLiveProfileIdOptions(): array
+    {
+        try {
+            $client = resolve(MollieApiClient::class);
+            $client->setAccessToken($this->connectedAccessToken());
+
+            $options = [];
+            foreach ($client->profiles->page() as $profile) {
+                $options[$profile->id] = $profile->name;
+            }
+
+            return $options;
+        } catch (Exception $ex) {
+            logger()->error($ex);
+
+            return [];
+        }
     }
 
     /**
@@ -300,14 +383,19 @@ class Mollie extends BasePaymentGateway
 
     protected function createClient(): MollieApiClient
     {
-        $apiKey = $this->getApiKey();
-        throw_unless(
-            is_string($apiKey) && $apiKey !== '',
-            new ApplicationException('Mollie API key is not configured'),
-        );
-
         $client = resolve(MollieApiClient::class);
-        $client->setApiKey($apiKey);
+
+        if ($this->usesConnectedAccount()) {
+            $client->setAccessToken($this->connectedAccessToken());
+        } else {
+            $apiKey = $this->getApiKey();
+            throw_unless(
+                is_string($apiKey) && $apiKey !== '',
+                new ApplicationException('Mollie API key is not configured'),
+            );
+
+            $client->setApiKey($apiKey);
+        }
 
         $this->fireSystemEvent('payregister.mollie.extendGateway', [$client]);
 
@@ -348,6 +436,16 @@ class Mollie extends BasePaymentGateway
             'redirectUrl' => $returnUrl,
             'webhookUrl' => $notifyUrl,
         ];
+
+        // Organization access tokens from a connected account must name the website profile
+        if ($this->usesConnectedAccount()) {
+            throw_unless(
+                $profileId = $this->model->live_profile_id,
+                new ApplicationException(lang('igniter.payregister::default.alert_missing_profile_id')),
+            );
+
+            $fields['profileId'] = $profileId;
+        }
 
         $this->fireSystemEvent('payregister.mollie.extendFields', [&$fields, $order, $data]);
 

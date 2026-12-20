@@ -9,6 +9,7 @@ use Igniter\Cart\Models\Order;
 use Igniter\Flame\Exception\ApplicationException;
 use Igniter\PayRegister\Classes\BasePaymentGateway;
 use Igniter\PayRegister\Classes\PayPalClient;
+use Igniter\PayRegister\Concerns\WithConnectedAccount;
 use Igniter\PayRegister\Concerns\WithPaymentRefund;
 use Igniter\PayRegister\Models\Payment;
 use Illuminate\Support\Facades\Redirect;
@@ -16,6 +17,7 @@ use Override;
 
 class PaypalExpress extends BasePaymentGateway
 {
+    use WithConnectedAccount;
     use WithPaymentRefund;
 
     public static ?string $paymentFormView = 'igniter.payregister::_partials.paypalexpress.payment_form';
@@ -38,6 +40,26 @@ class PaypalExpress extends BasePaymentGateway
     public function isSandboxMode(): bool
     {
         return $this->model->api_mode == 'sandbox';
+    }
+
+    public function isLiveMode(): bool
+    {
+        return !$this->isSandboxMode();
+    }
+
+    public function connectProvider(): string
+    {
+        return 'paypal';
+    }
+
+    protected function connectionDataKeys(): array
+    {
+        return ['merchant_id'];
+    }
+
+    protected function connectedFields(): array
+    {
+        return ['api_user', 'api_pass'];
     }
 
     public function getApiUsername()
@@ -213,6 +235,7 @@ class PaypalExpress extends BasePaymentGateway
         $client->setClientId($this->getApiUsername());
         $client->setClientSecret($this->getApiPassword());
         $client->setSandbox($this->isSandboxMode());
+        $client->setAccessToken($this->usesConnectedAccount() ? $this->connectedAccessToken() : null);
 
         $this->fireSystemEvent('payregister.paypalexpress.extendGateway', [$client]);
 

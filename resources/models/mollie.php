@@ -4,6 +4,12 @@ use Igniter\Admin\Models\Status;
 
 return [
     'fields' => [
+        'connection' => [
+            'label' => 'lang:igniter.payregister::default.label_connection',
+            'type' => 'partial',
+            'path' => 'igniter.payregister::connect.field',
+            'comment' => 'lang:igniter.payregister::default.help_connection',
+        ],
         'transaction_mode' => [
             'label' => 'lang:igniter.payregister::default.mollie.label_transaction_mode',
             'type' => 'radiotoggle',
