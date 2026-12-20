@@ -165,6 +165,80 @@ it('fetches & updates stripe payment intent successfully', function(): void {
     expect($this->stripe->createOrFetchIntent($order))->toBe('secret');
 });
 
+it('creates payment intent that only allows payment methods without redirects', function(): void {
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_secret_key = 'test_secret_key';
+    $order = Order::factory()->for($this->payment, 'payment_method')->create(['order_total' => 100]);
+    $this->httpClient->shouldReceive('request')
+        ->with('post', 'https://api.stripe.com/v1/payment_intents', Mockery::any(), Mockery::on(fn($params): bool => array_get($params, 'automatic_payment_methods.allow_redirects') === 'never'
+            && in_array(array_get($params, 'automatic_payment_methods.enabled'), [true, 'true'], true)), false, Mockery::any(), Mockery::any())
+        ->once()
+        ->andReturn([json_encode(['id' => 'pi_123', 'client_secret' => 'secret']), 200, new CaseInsensitiveArray(['Request-Id' => 'req_123'])]);
+
+    expect($this->stripe->createOrFetchIntent($order))->toBe('secret');
+});
+
+it('does not send automatic payment methods when updating payment intent', function(): void {
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_secret_key = 'test_secret_key';
+    $order = Order::factory()->for($this->payment, 'payment_method')->create(['order_total' => 100]);
+    $this->stripe->putSession('ti_payregister_stripe_intent', 'pi_123');
+    setupStripeRequest($this->httpClient, 'payment_intents/pi_123', [
+        'id' => 'pi_123',
+        'status' => 'requires_payment_method',
+    ]);
+    $this->httpClient->shouldReceive('request')
+        ->with('post', 'https://api.stripe.com/v1/payment_intents/pi_123', Mockery::any(), Mockery::on(fn($params): bool => !array_key_exists('automatic_payment_methods', $params)), false, Mockery::any(), Mockery::any())
+        ->once()
+        ->andReturn([json_encode(['id' => 'pi_123', 'status' => 'requires_payment_method', 'client_secret' => 'secret']), 200, new CaseInsensitiveArray(['Request-Id' => 'req_123'])]);
+
+    expect($this->stripe->createOrFetchIntent($order))->toBe('secret');
+});
+
+it('shows stripe error to customer without the request id', function(): void {
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_secret_key = 'test_secret_key';
+    $order = Order::factory()->for($this->payment, 'payment_method')->create(['order_total' => 100]);
+    $this->httpClient->shouldReceive('request')
+        ->andReturn([json_encode(['error' => ['type' => 'invalid_request_error', 'message' => 'Invalid currency']]), 400, new CaseInsensitiveArray(['Request-Id' => 'req_abc'])]);
+
+    expect($this->stripe->createOrFetchIntent($order))->toBeNull()
+        ->and(flash()->messages()->first())->message->toBe('Invalid currency');
+
+    $this->assertDatabaseHas('payment_logs', [
+        'order_id' => $order->order_id,
+        'message' => 'Creating checkout session failed: [req_abc] Invalid currency',
+        'is_success' => 0,
+    ]);
+});
+
+it('creates new stripe customer when stored customer was deleted', function(): void {
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_secret_key = 'test_secret_key';
+    $order = Order::factory()
+        ->for(Customer::factory()->create(), 'customer')
+        ->for($this->payment, 'payment_method')
+        ->create(['order_total' => 100]);
+    PaymentProfile::factory()->create([
+        'customer_id' => $order->customer->getKey(),
+        'payment_id' => $this->payment->getKey(),
+        'profile_data' => ['customer_id' => 'cus_deleted'],
+    ]);
+    setupStripeRequest($this->httpClient, 'customers/cus_deleted', [
+        'id' => 'cus_deleted',
+        'object' => 'customer',
+        'deleted' => true,
+    ]);
+    setupStripeRequest($this->httpClient, 'customers', [
+        'id' => 'cus_new',
+        'object' => 'customer',
+    ], 'post');
+
+    $profileData = (fn() => $this->createOrFetchProfileData($order->customer))->call($this->stripe);
+
+    expect($profileData['customer_id'])->toBe('cus_new');
+});
+
 it('returns null when payment is already processed in createOrFetchIntent', function(): void {
     $order = Order::factory()
         ->for($this->payment, 'payment_method')
@@ -704,11 +778,11 @@ it('throw exception when fails to create stripe customer request fails ', functi
         'profile_data' => ['card_id' => 'card_123', 'customer_id' => 'cus_123'],
     ]);
     $this->httpClient->shouldReceive('request')
-        ->with('get', 'https://api.stripe.com/v1/customers/cus_123', Mockery::any(), Mockery::any(), false)
+        ->with('get', 'https://api.stripe.com/v1/customers/cus_123', Mockery::any(), Mockery::any(), false, Mockery::any(), Mockery::any())
         ->andThrow(new Exception('Error'));
 
     $this->httpClient->shouldReceive('request')
-        ->with('post', 'https://api.stripe.com/v1/customers', Mockery::any(), Mockery::any(), false)
+        ->with('post', 'https://api.stripe.com/v1/customers', Mockery::any(), Mockery::any(), false, Mockery::any(), Mockery::any())
         ->andThrow(new Exception('Creating customer failed'));
 
     $this->expectException(ApplicationException::class);
@@ -900,7 +974,7 @@ it('does not include customer data in checkout session when order has no custome
 function setupStripeCheckoutSessionRetrieve(CurlClient $httpClient, array $response): void
 {
     $httpClient->shouldReceive('request')
-        ->with('get', Mockery::on(fn($url): bool => str_starts_with($url, 'https://api.stripe.com/v1/checkout/sessions/cs_test_123')), Mockery::any(), Mockery::any(), false)
+        ->with('get', Mockery::on(fn($url): bool => str_starts_with($url, 'https://api.stripe.com/v1/checkout/sessions/cs_test_123')), Mockery::any(), Mockery::any(), false, Mockery::any(), Mockery::any())
         ->andReturn([json_encode($response), 200, new CaseInsensitiveArray(['Request-Id' => 'req_123'])]);
 }
 

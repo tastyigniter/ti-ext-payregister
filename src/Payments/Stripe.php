@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Redirect;
 use Override;
 use Stripe\Checkout\Session;
+use Stripe\Exception\ApiErrorException;
 use Stripe\PaymentIntent;
 use Stripe\StripeClient;
 use Stripe\Webhook;
@@ -152,7 +153,7 @@ class Stripe extends BasePaymentGateway
                 $fields = $this->getPaymentFormFields($order);
                 $stripeOptions = $this->getStripeOptions();
                 $response = $this->createGateway()->paymentIntents->create(
-                    array_only($fields, ['amount', 'currency', 'metadata', 'capture_method', 'setup_future_usage', 'customer']), $stripeOptions,
+                    array_only($fields, ['amount', 'currency', 'metadata', 'capture_method', 'setup_future_usage', 'customer', 'automatic_payment_methods']), $stripeOptions,
                 );
 
                 $this->putSession($this->intentSessionKey, $response->id);
@@ -162,7 +163,7 @@ class Stripe extends BasePaymentGateway
         } catch (Exception $ex) {
             logger()->error($ex);
             $order->logPaymentAttempt('Creating checkout session failed: '.$ex->getMessage(), 0, [], []);
-            flash()->warning($ex->getMessage())->important()->now();
+            flash()->warning($this->getCustomerErrorMessage($ex))->important()->now();
         }
 
         return null;
@@ -350,13 +351,13 @@ class Stripe extends BasePaymentGateway
                 $fields = $this->getPaymentFormFields($order, [], true);
 
                 return $gateway->paymentIntents->update($paymentIntent->id, array_except($fields, [
-                    'capture_method', 'setup_future_usage', 'customer',
+                    'capture_method', 'setup_future_usage', 'customer', 'automatic_payment_methods',
                 ]), $stripeOptions);
             }
         } catch (Exception $ex) {
             logger()->error($ex);
             $order->logPaymentAttempt('Updating checkout session failed: '.$ex->getMessage(), 1, [], array_slice($ex->getTrace(), 20));
-            flash()->warning($ex->getMessage())->important()->now();
+            flash()->warning($this->getCustomerErrorMessage($ex))->important()->now();
 
             return false;
         }
@@ -458,7 +459,7 @@ class Stripe extends BasePaymentGateway
             try {
                 $response = $this->createGateway()->customers->retrieve($customerId, [], $this->getStripeOptions());
 
-                if (property_exists($response, 'deleted') && $response->deleted !== null) {
+                if (!empty($response->deleted)) {
                     $newCustomerRequired = true;
                 }
             } catch (Exception) {
@@ -478,7 +479,7 @@ class Stripe extends BasePaymentGateway
                 $profile->setProfileData($profileData);
             }
         } catch (Exception $ex) {
-            throw new ApplicationException($ex->getMessage(), $ex->getCode(), $ex);
+            throw new ApplicationException($this->getCustomerErrorMessage($ex), (int)$ex->getCode(), $ex);
         }
 
         return $profileData;
@@ -665,6 +666,12 @@ class Stripe extends BasePaymentGateway
             'metadata' => [
                 'order_id' => $order->order_id,
             ],
+            // Payment methods that redirect the customer need a return_url, which the onsite
+            // and saved-card flows do not have. Those methods remain available via offsite Checkout.
+            'automatic_payment_methods' => [
+                'enabled' => true,
+                'allow_redirects' => 'never',
+            ],
         ];
 
         if ($this->supportsPaymentProfiles() && $order->customer) {
@@ -681,6 +688,21 @@ class Stripe extends BasePaymentGateway
         $this->fireSystemEvent('payregister.stripe.extendFields', [&$fields, $order, $data, $updatingIntent]);
 
         return $fields;
+    }
+
+    /**
+     * Stripe error messages start with the request id, e.g. "[req_123] Your card was declined.".
+     * Customers only need the message itself; the full text is still logged.
+     */
+    protected function getCustomerErrorMessage(Exception $ex): string
+    {
+        $message = $ex->getMessage();
+
+        if ($ex instanceof ApiErrorException && ($requestId = $ex->getRequestId())) {
+            $message = str_replace('['.$requestId.'] ', '', $message);
+        }
+
+        return $message;
     }
 
     protected function getPaymentCaptureFields($order, $fields = [])

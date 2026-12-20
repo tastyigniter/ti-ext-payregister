@@ -276,7 +276,7 @@ class Mollie extends BasePaymentGateway
 
         if (!$newCustomerRequired) {
             $response = $client->customers->get(array_get($profileData, 'customer_id'));
-            $newCustomerRequired = $response->id !== array_get($profileData, 'customer_id', false);
+            $newCustomerRequired = ($response->id ?? null) !== array_get($profileData, 'customer_id', false);
         }
 
         if ($newCustomerRequired) {
@@ -286,7 +286,7 @@ class Mollie extends BasePaymentGateway
             ];
 
             $response = $client->customers->create($fields);
-            if (!$response->id) {
+            if (!($response->id ?? null)) {
                 throw new ApplicationException('Unable to create customer');
             }
         }
@@ -300,8 +300,14 @@ class Mollie extends BasePaymentGateway
 
     protected function createClient(): MollieApiClient
     {
+        $apiKey = $this->getApiKey();
+        throw_unless(
+            is_string($apiKey) && $apiKey !== '',
+            new ApplicationException('Mollie API key is not configured'),
+        );
+
         $client = resolve(MollieApiClient::class);
-        $client->setApiKey($this->getApiKey());
+        $client->setApiKey($apiKey);
 
         $this->fireSystemEvent('payregister.mollie.extendGateway', [$client]);
 
