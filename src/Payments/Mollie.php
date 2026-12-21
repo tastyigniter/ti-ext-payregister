@@ -43,9 +43,10 @@ class Mollie extends BasePaymentGateway
         ];
     }
 
+    /** A connected account is always live; test mode needs keys entered manually. */
     public function isTestMode(): bool
     {
-        return $this->model->transaction_mode != 'live';
+        return !$this->isConnected() && $this->model->transaction_mode != 'live';
     }
 
     public function getApiKey()
@@ -83,9 +84,9 @@ class Mollie extends BasePaymentGateway
         return ['organization_id'];
     }
 
-    protected function connectedFields(): array
+    protected function manualFields(): array
     {
-        return ['live_api_key'];
+        return ['live_api_key', 'test_api_key'];
     }
 
     protected function connectedFieldOverrides(): array
@@ -95,11 +96,6 @@ class Mollie extends BasePaymentGateway
                 'label' => 'lang:igniter.payregister::default.label_live_profile_id',
                 'type' => 'select',
                 'comment' => 'lang:igniter.payregister::default.help_live_profile_id',
-                'trigger' => [
-                    'action' => 'show',
-                    'field' => 'transaction_mode',
-                    'condition' => 'value[live]',
-                ],
             ],
         ];
     }
@@ -107,7 +103,7 @@ class Mollie extends BasePaymentGateway
     protected function connectedRules(): array
     {
         return [
-            ['live_profile_id', 'lang:igniter.payregister::default.label_live_profile_id', 'nullable|required_if:transaction_mode,live|string'],
+            ['live_profile_id', 'lang:igniter.payregister::default.label_live_profile_id', 'required|string'],
         ];
     }
 

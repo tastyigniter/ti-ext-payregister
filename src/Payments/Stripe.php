@@ -65,9 +65,10 @@ class Stripe extends BasePaymentGateway
         ];
     }
 
+    /** A connected account is always live; test mode needs keys entered manually. */
     public function isTestMode(): bool
     {
-        return $this->model->transaction_mode != 'live';
+        return !$this->isConnected() && $this->model->transaction_mode != 'live';
     }
 
     public function isOffsiteMode(): bool
@@ -97,12 +98,47 @@ class Stripe extends BasePaymentGateway
 
     protected function connectionDataKeys(): array
     {
-        return ['stripe_user_id', 'stripe_publishable_key', 'livemode', 'scope'];
+        return ['stripe_user_id', 'stripe_publishable_key', 'livemode', 'scope', 'webhook_secret'];
     }
 
-    protected function connectedFields(): array
+    /**
+     * Stripe sends a connected account's events only to the platform, so the broker forwards
+     * them here, signed with the webhook_secret it returns.
+     */
+    protected function connectExchangeParams(): array
     {
-        return ['live_secret_key', 'live_publishable_key'];
+        // The same URL merchants enter in their Stripe dashboard; entry points need a path after the code
+        return ['webhook_url' => $this->makeEntryPointUrl('stripe_webhook').'/handle'];
+    }
+
+    protected function manualFields(): array
+    {
+        return ['live_publishable_key', 'live_secret_key', 'test_publishable_key', 'test_secret_key'];
+    }
+
+    /**
+     * The broker's webhook secret replaces the manual ones, so they are hidden with the keys.
+     * Connections made before the broker forwarded webhooks still need them, without the
+     * mode trigger since the mode field is hidden.
+     */
+    protected function connectedFieldOverrides(): array
+    {
+        $fields = parent::getConfigFields();
+        $overrides = [];
+        foreach (['live_webhook_secret', 'test_webhook_secret'] as $name) {
+            $overrides[$name] = array_except($fields[$name], 'trigger');
+            if ($this->connectionData('webhook_secret')) {
+                $overrides[$name]['cssClass'] = 'd-none connect-manual-field';
+            }
+        }
+
+        return $overrides;
+    }
+
+    /** The broker revokes with the access token, which proves the store holds the connection. */
+    protected function connectionRevokeToken(): ?string
+    {
+        return $this->connectionData('access_token');
     }
 
     public function getPublishableKey()
@@ -125,6 +161,10 @@ class Stripe extends BasePaymentGateway
 
     public function getWebhookSecret()
     {
+        if ($this->usesConnectedAccount() && ($webhookSecret = $this->connectionData('webhook_secret'))) {
+            return $webhookSecret;
+        }
+
         return $this->isTestMode() ? $this->model->test_webhook_secret : $this->model->live_webhook_secret;
     }
 

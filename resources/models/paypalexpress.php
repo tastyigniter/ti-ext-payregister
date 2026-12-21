@@ -12,7 +12,6 @@ return [
             'label' => 'lang:igniter.payregister::default.label_connection',
             'type' => 'partial',
             'path' => 'igniter.payregister::connect.field',
-            'comment' => 'lang:igniter.payregister::default.help_connection',
         ],
         'api_mode' => [
             'label' => 'lang:igniter.payregister::default.paypal.label_api_mode',

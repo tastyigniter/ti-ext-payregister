@@ -39,15 +39,14 @@ it('is not connected without an access token', function(): void {
         ->and($this->gateway->connectionData('access_token', 'none'))->toBe('none');
 });
 
-it('uses the connected account in live mode only', function(): void {
-    connectPayment(['access_token' => 'tok']);
-
-    expect($this->gateway->usesConnectedAccount())->toBeTrue();
+it('always runs a connected gateway in live mode', function(): void {
+    expect($this->gateway->usesConnectedAccount())->toBeFalse();
 
     $this->payment->transaction_mode = 'test';
+    connectPayment(['access_token' => 'tok']);
 
-    expect($this->gateway->isConnected())->toBeTrue()
-        ->and($this->gateway->usesConnectedAccount())->toBeFalse();
+    expect($this->gateway->isLiveMode())->toBeTrue()
+        ->and($this->gateway->usesConnectedAccount())->toBeTrue();
 });
 
 it('builds the authorize url with the redirect and scopes', function(): void {
@@ -59,7 +58,7 @@ it('builds the authorize url without scopes when the gateway requests none', fun
     $payment = Payment::factory()->create(['class_name' => PaypalExpress::class]);
 
     expect((new PaypalExpress($payment))->connectAuthorizeUrl('https://example.com/token'))
-        ->toBe('https://tastyigniter.com/connect/authorize/paypal?redirect=https%3A%2F%2Fexample.com%2Ftoken');
+        ->toBe('https://tastyigniter.com/connect/authorize/paypalfirstparty?redirect=https%3A%2F%2Fexample.com%2Ftoken');
 });
 
 it('keeps the provider fields of each gateway from the token response', function(string $class, array $providerFields): void {
@@ -76,13 +75,26 @@ it('keeps the provider fields of each gateway from the token response', function
     'stripe' => [Stripe::class, ['stripe_user_id' => 'acct_1', 'stripe_publishable_key' => 'pk', 'livemode' => true, 'scope' => 'read_write']],
     'square' => [Square::class, ['merchant_id' => 'M1', 'application_id' => 'sq0idp-1']],
     'mollie' => [Mollie::class, ['organization_id' => 'org_1']],
-    'paypal' => [PaypalExpress::class, ['merchant_id' => 'PAYER1']],
+    'paypal' => [PaypalExpress::class, ['client_id' => 'seller-id', 'client_secret' => 'seller-secret', 'merchant_id' => 'PAYER1']],
 ]);
+
+it('sends no extra parameters with the code exchange by default', function(): void {
+    $payment = Payment::find(Payment::factory()->create(['class_name' => Mollie::class])->getKey());
+    $broker = Mockery::mock(ConnectBroker::class);
+    $broker->shouldReceive('exchangeCode')->with('mollie', 'code_1', [])->once()->andReturn(['access_token' => 'access_1']);
+    app()->instance(ConnectBroker::class, $broker);
+
+    (new Mollie($payment))->exchangeConnectCode('code_1');
+
+    expect(Payment::find($payment->getKey())->connection_data)->toBe(['access_token' => 'access_1']);
+});
 
 it('stores the tokens and provider fields from the code exchange', function(): void {
     Carbon::setTestNow('2026-12-20 10:00:00');
     $broker = Mockery::mock(ConnectBroker::class);
-    $broker->shouldReceive('exchangeCode')->with('stripe', 'ac_123')->andReturn([
+    $broker->shouldReceive('exchangeCode')->with('stripe', 'ac_123', [
+        'webhook_url' => 'http://localhost/ti_payregister/stripe_webhook/handle',
+    ])->andReturn([
         'token_type' => 'bearer',
         'access_token' => 'sk_connected',
         'refresh_token' => 'rt_connected',
@@ -117,24 +129,29 @@ it('keeps the expiry time the broker returns', function(): void {
     expect($this->gateway->connectionData('expires_at'))->toBe('2027-01-01T00:00:00+00:00');
 });
 
-it('revokes the refresh token and forgets the connection on disconnect', function(): void {
+it('revokes the stripe access token and forgets the connection on disconnect', function(): void {
     connectPayment(['access_token' => 'tok', 'refresh_token' => 'rt']);
     $broker = Mockery::mock(ConnectBroker::class);
-    $broker->shouldReceive('revokeToken')->with('stripe', 'rt')->once()->andReturnFalse();
+    $broker->shouldReceive('revokeToken')->with('stripe', 'tok')->once()->andReturnFalse();
     app()->instance(ConnectBroker::class, $broker);
 
     expect($this->gateway->disconnect())->toBeFalse()
         ->and(Payment::find($this->payment->getKey())->connection_data)->toBe([]);
 });
 
-it('revokes the access token when there is no refresh token', function(): void {
-    connectPayment(['access_token' => 'tok']);
+it('revokes the refresh token, or the access token without one, by default', function(array $connection, string $token): void {
+    $payment = Payment::find(Payment::factory()->create(['class_name' => Mollie::class])->getKey());
+    $payment->connection_data = $connection;
+    $payment->save();
     $broker = Mockery::mock(ConnectBroker::class);
-    $broker->shouldReceive('revokeToken')->with('stripe', 'tok')->once()->andReturnTrue();
+    $broker->shouldReceive('revokeToken')->with('mollie', $token)->once()->andReturnTrue();
     app()->instance(ConnectBroker::class, $broker);
 
-    expect($this->gateway->disconnect())->toBeTrue();
-});
+    expect((new Mollie($payment))->disconnect())->toBeTrue();
+})->with([
+    'refresh token' => [['access_token' => 'access', 'refresh_token' => 'refresh'], 'refresh'],
+    'access token only' => [['access_token' => 'access'], 'access'],
+]);
 
 it('disconnects without calling the broker when there is no token', function(): void {
     $broker = Mockery::mock(ConnectBroker::class);
@@ -194,16 +211,57 @@ it('keeps the current token when the refresh fails', function(): void {
     expect($this->gateway->getSecretKey())->toBe('old');
 });
 
-it('stops requiring the connected fields once connected', function(): void {
-    $rules = collect($this->gateway->getConfigRules())->keyBy(0);
-    expect($rules['live_secret_key'][2])->toBe('nullable|required_if:transaction_mode,live|string');
+it('shows the mode and key fields when keys were entered manually', function(): void {
+    $this->payment->live_secret_key = 'sk_live_manual';
 
+    $fields = $this->gateway->getConfigFields();
+    $rules = collect($this->gateway->getConfigRules())->keyBy(0);
+
+    expect($this->gateway->hasManualKeys())->toBeTrue()
+        ->and($this->gateway->showsManualFields())->toBeTrue()
+        ->and($fields['transaction_mode'])->not->toHaveKey('cssClass')
+        ->and($fields['live_secret_key'])->not->toHaveKey('cssClass')
+        ->and($rules['live_secret_key'][2])->toBe('nullable|required_if:transaction_mode,live|string');
+});
+
+it('hides the mode and key fields on a new install', function(): void {
+    $fields = $this->gateway->getConfigFields();
+    $rules = collect($this->gateway->getConfigRules())->keyBy(0);
+
+    expect($this->gateway->hasManualKeys())->toBeFalse()
+        ->and($this->gateway->showsManualFields())->toBeFalse()
+        ->and($fields['transaction_mode']['cssClass'])->toBe('d-none connect-manual-field')
+        ->and($fields['test_secret_key']['cssClass'])->toBe('d-none connect-manual-field')
+        ->and($fields['transaction_type'])->not->toHaveKey('cssClass')
+        ->and($rules['transaction_mode'][2])->toBe('string')
+        ->and($rules['live_secret_key'][2])->toBe('nullable|string')
+        ->and($rules['test_secret_key'][2])->toBe('nullable|string');
+});
+
+it('requires the keys once the merchant chooses to connect manually', function(): void {
+    request()->merge(['connect_manually' => '1']);
+
+    $fields = $this->gateway->getConfigFields();
+    $rules = collect($this->gateway->getConfigRules())->keyBy(0);
+
+    expect($this->gateway->showsManualFields())->toBeTrue()
+        ->and($fields['test_secret_key'])->not->toHaveKey('cssClass')
+        ->and($rules['test_secret_key'][2])->toBe('nullable|required_if:transaction_mode,test|string');
+});
+
+it('hides the mode and key fields and stops requiring them once connected', function(): void {
+    $this->payment->live_secret_key = 'sk_live_manual';
+    request()->merge(['connect_manually' => '1']);
     connectPayment(['access_token' => 'tok']);
 
+    $fields = $this->gateway->getConfigFields();
     $rules = collect($this->gateway->getConfigRules())->keyBy(0);
-    expect($rules['live_secret_key'][2])->toBe('nullable|string')
+
+    expect($this->gateway->showsManualFields())->toBeFalse()
+        ->and($fields['live_secret_key']['cssClass'])->toBe('d-none connect-manual-field')
+        ->and($rules['live_secret_key'][2])->toBe('nullable|string')
         ->and($rules['live_publishable_key'][2])->toBe('nullable|string')
-        ->and($rules['test_secret_key'][2])->toBe('nullable|required_if:transaction_mode,test|string');
+        ->and($rules['test_secret_key'][2])->toBe('nullable|string');
 });
 
 it('keeps the connection data when the payment settings are saved', function(): void {

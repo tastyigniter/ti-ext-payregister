@@ -39,7 +39,7 @@ class PaypalExpress extends BasePaymentGateway
 
     public function isSandboxMode(): bool
     {
-        return $this->model->api_mode == 'sandbox';
+        return !$this->isConnected() && $this->model->api_mode == 'sandbox';
     }
 
     public function isLiveMode(): bool
@@ -49,17 +49,33 @@ class PaypalExpress extends BasePaymentGateway
 
     public function connectProvider(): string
     {
-        return 'paypal';
+        return 'paypalfirstparty';
     }
 
     protected function connectionDataKeys(): array
     {
-        return ['merchant_id'];
+        return ['client_id', 'client_secret', 'merchant_id'];
     }
 
-    protected function connectedFields(): array
+    protected function connectionCredentialKey(): string
     {
-        return ['api_user', 'api_pass'];
+        return 'client_secret';
+    }
+
+    /** Seller credentials are not tokens the broker can revoke. */
+    protected function connectionRevokeToken(): ?string
+    {
+        return null;
+    }
+
+    protected function modeField(): string
+    {
+        return 'api_mode';
+    }
+
+    protected function manualFields(): array
+    {
+        return ['api_user', 'api_pass', 'api_sandbox_user', 'api_sandbox_pass'];
     }
 
     public function getApiUsername()
@@ -232,10 +248,15 @@ class PaypalExpress extends BasePaymentGateway
     protected function createClient(): PayPalClient
     {
         $client = resolve(PayPalClient::class);
-        $client->setClientId($this->getApiUsername());
-        $client->setClientSecret($this->getApiPassword());
+        if ($this->usesConnectedAccount()) {
+            $client->setClientId($this->connectionData('client_id'));
+            $client->setClientSecret($this->connectionData('client_secret'));
+        } else {
+            $client->setClientId($this->getApiUsername());
+            $client->setClientSecret($this->getApiPassword());
+        }
+
         $client->setSandbox($this->isSandboxMode());
-        $client->setAccessToken($this->usesConnectedAccount() ? $this->connectedAccessToken() : null);
 
         $this->fireSystemEvent('payregister.paypalexpress.extendGateway', [$client]);
 

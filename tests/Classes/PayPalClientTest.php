@@ -21,9 +21,9 @@ beforeEach(function(): void {
 
 function mockGenerateAccessToken(): void
 {
-    Cache::shouldReceive('has')->with('payregister_paypal_access_token_sandbox')->andReturn(false);
+    Cache::shouldReceive('has')->with('payregister_paypal_access_token_sandbox_'.md5('testClientId'))->andReturn(false);
     Cache::shouldReceive('put')->once();
-    Cache::shouldReceive('get')->with('payregister_paypal_access_token_sandbox')->andReturn('testAccessToken');
+    Cache::shouldReceive('get')->with('payregister_paypal_access_token_sandbox_'.md5('testClientId'))->andReturn('testAccessToken');
 
     Http::fake([
         'https://api-m.sandbox.paypal.com/v1/oauth2/token' => Http::response([
@@ -124,7 +124,7 @@ it('refunds payment successfully', function(): void {
 });
 
 it('throws exception if access token generation fails', function(): void {
-    Cache::shouldReceive('has')->with('payregister_paypal_access_token_sandbox')->andReturn(false);
+    Cache::shouldReceive('has')->with('payregister_paypal_access_token_sandbox_'.md5('testClientId'))->andReturn(false);
 
     Http::fake([
         'https://api-m.sandbox.paypal.com/v1/oauth2/token' => Http::response([], 400),
@@ -137,9 +137,9 @@ it('throws exception if access token generation fails', function(): void {
 });
 
 it('targets the live api host when not in sandbox mode', function(): void {
-    Cache::shouldReceive('has')->with('payregister_paypal_access_token')->andReturn(false);
+    Cache::shouldReceive('has')->with('payregister_paypal_access_token_'.md5('testClientId'))->andReturn(false);
     Cache::shouldReceive('put')->once();
-    Cache::shouldReceive('get')->with('payregister_paypal_access_token')->andReturn('testAccessToken');
+    Cache::shouldReceive('get')->with('payregister_paypal_access_token_'.md5('testClientId'))->andReturn('testAccessToken');
 
     Http::fake([
         'https://api-m.paypal.com/v1/oauth2/token' => Http::response([

@@ -59,7 +59,7 @@ class Square extends BasePaymentGateway
 
     public function isTestMode(): bool
     {
-        return $this->model->transaction_mode != 'live';
+        return !$this->isConnected() && $this->model->transaction_mode != 'live';
     }
 
     public function getAppId()
@@ -105,19 +105,31 @@ class Square extends BasePaymentGateway
         return ['merchant_id', 'application_id'];
     }
 
-    protected function connectedFields(): array
+    /** The broker revokes with the access token, which proves the store holds the connection. */
+    protected function connectionRevokeToken(): ?string
     {
-        return $this->connectionData('application_id')
-            ? ['live_access_token', 'live_app_id']
-            : ['live_access_token'];
+        return $this->connectionData('access_token');
     }
 
+    protected function manualFields(): array
+    {
+        return ['live_app_id', 'live_access_token', 'live_location_id', 'test_app_id', 'test_access_token', 'test_location_id'];
+    }
+
+    /** The live location is picked from the connected merchant's locations, whatever the hidden mode field holds. */
     protected function connectedFieldOverrides(): array
     {
         return [
-            'live_location_id' => array_merge(parent::getConfigFields()['live_location_id'] ?? [], [
+            'live_location_id' => array_merge(array_except(parent::getConfigFields()['live_location_id'], 'trigger'), [
                 'type' => 'select',
             ]),
+        ];
+    }
+
+    protected function connectedRules(): array
+    {
+        return [
+            ['live_location_id', 'lang:igniter.payregister::default.square.label_live_location_id', 'required|string'],
         ];
     }
 

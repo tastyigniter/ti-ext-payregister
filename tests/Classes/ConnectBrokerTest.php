@@ -21,12 +21,12 @@ it('exchanges an authorization code for tokens', function(): void {
         'https://tastyigniter.com/connect/token/stripe' => Http::response(['access_token' => 'sk_live_token', 'stripe_user_id' => 'acct_1']),
     ]);
 
-    $payload = (new ConnectBroker)->exchangeCode('stripe', 'ac_123');
+    $payload = (new ConnectBroker)->exchangeCode('stripe', 'ac_123', ['webhook_url' => 'https://shop.example/hook', 'code' => 'ignored']);
 
     expect($payload)->toBe(['access_token' => 'sk_live_token', 'stripe_user_id' => 'acct_1']);
     Http::assertSent(fn(Request $request): bool => $request->method() === 'POST'
         && $request->url() === 'https://tastyigniter.com/connect/token/stripe'
-        && $request->data() === ['code' => 'ac_123']);
+        && $request->data() === ['webhook_url' => 'https://shop.example/hook', 'code' => 'ac_123']);
 });
 
 it('throws the broker error message when the code exchange fails', function(): void {
@@ -47,8 +47,17 @@ it('throws a generic error when the code exchange returns no token', function(mi
         ->toThrow(ApplicationException::class, lang('igniter.payregister::default.alert_connect_failed'));
 })->with([
     'empty body' => [''],
-    'no token or error' => [['token_type' => 'bearer']],
+    'empty payload' => [[]],
+    'empty error message' => [['error_message' => '']],
 ]);
+
+it('accepts provider credentials that are not oauth tokens', function(): void {
+    Http::fake([
+        'https://tastyigniter.com/connect/token/paypalfirstparty' => Http::response(['client_id' => 'id', 'client_secret' => 'secret']),
+    ]);
+
+    expect((new ConnectBroker)->exchangeCode('paypalfirstparty', 'code'))->toBe(['client_id' => 'id', 'client_secret' => 'secret']);
+});
 
 it('refreshes a token through the broker', function(): void {
     Http::fake([
@@ -81,20 +90,23 @@ it('returns null when the token refresh request errors', function(): void {
 
 it('revokes a token through the broker', function(): void {
     Http::fake([
-        'https://tastyigniter.com/connect/revoke/mollie' => Http::response([]),
+        'https://tastyigniter.com/connect/revoke/mollie' => Http::response(['success' => true]),
     ]);
 
     expect((new ConnectBroker)->revokeToken('mollie', 'token_1'))->toBeTrue();
     Http::assertSent(fn(Request $request): bool => $request->data() === ['token' => 'token_1']);
 });
 
-it('returns false when the token revoke fails', function(): void {
+it('returns false when the token revoke fails', function(mixed $body, int $status): void {
     Http::fake([
-        'https://tastyigniter.com/connect/revoke/mollie' => Http::response([], 500),
+        'https://tastyigniter.com/connect/revoke/mollie' => Http::response($body, $status),
     ]);
 
     expect((new ConnectBroker)->revokeToken('mollie', 'token_1'))->toBeFalse();
-});
+})->with([
+    'broker error' => [['error_message' => 'Missing token parameter'], 200],
+    'server error' => [[], 500],
+]);
 
 it('returns false when the token revoke request errors', function(): void {
     Http::fake(fn(): never => throw new Exception('Connection refused'));

@@ -35,6 +35,45 @@ it('loads edit payment page', function(): void {
         ->assertOk();
 });
 
+it('hides the stripe mode and keys behind a connect manually link on a new install', function(): void {
+    $payment = Payment::factory()->create(['class_name' => Stripe::class]);
+
+    actingAsSuperUser()
+        ->get(route('igniter.payregister.payments', ['slug' => 'edit/'.$payment->code]))
+        ->assertOk()
+        ->assertSee('data-connect-manually', false)
+        ->assertSee('name="connect_manually"', false)
+        ->assertSee('Connect manually')
+        ->assertSee('d-none connect-manual-field', false);
+});
+
+it('shows the stripe mode and keys without the link when keys were entered manually', function(): void {
+    $payment = Payment::factory()->create([
+        'class_name' => Stripe::class,
+        'data' => ['transaction_mode' => 'test', 'test_secret_key' => 'sk_test_manual'],
+    ]);
+
+    actingAsSuperUser()
+        ->get(route('igniter.payregister.payments', ['slug' => 'edit/'.$payment->code]))
+        ->assertOk()
+        ->assertDontSee('data-connect-manually', false)
+        ->assertDontSee('connect-manual-field', false);
+});
+
+it('hides the stripe mode and keys without the link once connected', function(): void {
+    $payment = Payment::factory()->create(['class_name' => Stripe::class]);
+    $payment = Payment::find($payment->getKey());
+    $payment->connection_data = ['access_token' => 'tok', 'stripe_user_id' => 'acct_1'];
+    $payment->save();
+
+    actingAsSuperUser()
+        ->get(route('igniter.payregister.payments', ['slug' => 'edit/'.$payment->code]))
+        ->assertOk()
+        ->assertSee('Disconnect')
+        ->assertDontSee('data-connect-manually', false)
+        ->assertSee('d-none connect-manual-field', false);
+});
+
 it('sets icon class to fa-star if record is default', function(): void {
     $payment = Payment::factory()->create([
         'is_default' => 1,
@@ -297,7 +336,7 @@ it('does not store a connection when the broker callback is invalid', function(a
 it('disconnects a connected payment gateway account', function(bool $revoked, string $message): void {
     $payment = connectablePayment(['access_token' => 'sk_live_connected', 'refresh_token' => 'rt']);
     Http::fake([
-        'https://tastyigniter.com/connect/revoke/stripe' => Http::response([], $revoked ? 200 : 500),
+        'https://tastyigniter.com/connect/revoke/stripe' => Http::response($revoked ? ['success' => true] : ['error_message' => 'Unable to disconnect the Stripe account.']),
     ]);
 
     actingAsSuperUser()

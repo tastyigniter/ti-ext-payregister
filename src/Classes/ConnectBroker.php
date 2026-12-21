@@ -21,11 +21,15 @@ class ConnectBroker
         return static::ENDPOINT.'authorize/'.$provider.'?'.http_build_query($params);
     }
 
-    public function exchangeCode(string $provider, string $code): array
+    /**
+     * Redeems the one-time code the broker sent back with the merchant for the provider's
+     * credentials. The broker answers with error_message, not an HTTP error, when it fails.
+     */
+    public function exchangeCode(string $provider, string $code, array $params = []): array
     {
-        $payload = Http::asJson()->post(static::ENDPOINT.'token/'.$provider, ['code' => $code])->json();
+        $payload = Http::asJson()->post(static::ENDPOINT.'token/'.$provider, array_merge($params, ['code' => $code]))->json();
 
-        if (!is_array($payload) || empty($payload['access_token'])) {
+        if (!is_array($payload) || $payload === [] || array_key_exists('error_message', $payload)) {
             $message = is_array($payload) ? (string)array_get($payload, 'error_message') : '';
 
             throw new ApplicationException($message !== '' ? $message : lang('igniter.payregister::default.alert_connect_failed'));
@@ -57,7 +61,7 @@ class ConnectBroker
     public function revokeToken(string $provider, string $token): bool
     {
         try {
-            return Http::asJson()->post(static::ENDPOINT.'revoke/'.$provider, ['token' => $token])->successful();
+            return Http::asJson()->post(static::ENDPOINT.'revoke/'.$provider, ['token' => $token])->json('success') === true;
         } catch (Throwable) {
             return false;
         }

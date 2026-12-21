@@ -16,9 +16,6 @@ class PayPalClient
 
     protected bool $sandbox = false;
 
-    /** Access token of a connected PayPal account, used instead of the client credentials. */
-    protected ?string $accessToken = null;
-
     public function setClientId(?string $clientId): PayPalClient
     {
         $this->clientId = $clientId;
@@ -29,13 +26,6 @@ class PayPalClient
     public function setClientSecret(?string $clientSecret): PayPalClient
     {
         $this->clientSecret = $clientSecret;
-
-        return $this;
-    }
-
-    public function setAccessToken(?string $accessToken): PayPalClient
-    {
-        $this->accessToken = $accessToken;
 
         return $this;
     }
@@ -91,14 +81,11 @@ class PayPalClient
 
     protected function generateAccessToken(): string
     {
-        if ($this->accessToken) {
-            return 'Bearer '.$this->accessToken;
-        }
-
         throw_unless($this->clientId, ApplicationException::class, 'PayPal client ID is not configured');
         throw_unless($this->clientSecret, ApplicationException::class, 'PayPal client secret is not configured');
 
-        $cacheKey = 'payregister_paypal_access_token'.($this->sandbox ? '_sandbox' : '');
+        // Keyed by client id, so switching between manual and connected credentials gets a fresh token
+        $cacheKey = 'payregister_paypal_access_token'.($this->sandbox ? '_sandbox' : '').'_'.md5($this->clientId);
 
         if (!cache()->has($cacheKey)) {
             $response = Http::asForm()
