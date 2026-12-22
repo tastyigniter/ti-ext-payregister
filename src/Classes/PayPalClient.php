@@ -84,7 +84,8 @@ class PayPalClient
         throw_unless($this->clientId, ApplicationException::class, 'PayPal client ID is not configured');
         throw_unless($this->clientSecret, ApplicationException::class, 'PayPal client secret is not configured');
 
-        $cacheKey = 'payregister_paypal_access_token'.($this->sandbox ? '_sandbox' : '');
+        // Keyed by client id, so switching between manual and connected credentials gets a fresh token
+        $cacheKey = 'payregister_paypal_access_token'.($this->sandbox ? '_sandbox' : '').'_'.md5($this->clientId);
 
         if (!cache()->has($cacheKey)) {
             $response = Http::asForm()

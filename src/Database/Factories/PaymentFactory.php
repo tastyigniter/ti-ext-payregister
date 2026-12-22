@@ -17,12 +17,12 @@ class PaymentFactory extends Factory
     public function definition(): array
     {
         return [
-            'name' => $this->faker->name,
-            'code' => $this->faker->word,
+            'name' => fake()->name,
+            'code' => fake()->word,
             'class_name' => TestPayment::class,
-            'description' => $this->faker->text,
+            'description' => fake()->text,
             'data' => [],
-            'priority' => $this->faker->randomNumber(),
+            'priority' => fake()->randomNumber(),
             'status' => 1,
         ];
     }

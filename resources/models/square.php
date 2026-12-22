@@ -8,6 +8,11 @@ return [
             'type' => 'partial',
             'path' => 'igniter.payregister::square.info',
         ],
+        'connection' => [
+            'label' => 'lang:igniter.payregister::default.label_connection',
+            'type' => 'partial',
+            'path' => 'igniter.payregister::connect.field',
+        ],
         'transaction_mode' => [
             'label' => 'lang:igniter.payregister::default.square.label_transaction_mode',
             'type' => 'radiotoggle',

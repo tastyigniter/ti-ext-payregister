@@ -35,13 +35,6 @@ class PaymentProfile extends Model
 
     protected $primaryKey = 'payment_profile_id';
 
-    protected $casts = [
-        'customer_id' => 'integer',
-        'payment_id' => 'integer',
-        'profile_data' => 'array',
-        'is_primary' => 'boolean',
-    ];
-
     public function setProfileData($profileData): void
     {
         $this->profile_data = $profileData;
@@ -102,5 +95,15 @@ class PaymentProfile extends Model
         }
 
         return $query->where('customer_id', $customer);
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'customer_id' => 'integer',
+            'payment_id' => 'integer',
+            'profile_data' => 'array',
+            'is_primary' => 'boolean',
+        ];
     }
 }

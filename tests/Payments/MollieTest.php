@@ -10,11 +10,13 @@ use Igniter\PayRegister\Models\PaymentProfile;
 use Igniter\PayRegister\Payments\Mollie;
 use Igniter\User\Models\Customer;
 use Illuminate\Support\Facades\Mail;
-use Mollie\Api\Endpoints\CustomerEndpoint;
-use Mollie\Api\Endpoints\PaymentEndpoint;
+use Mollie\Api\EndpointCollection\CustomerEndpointCollection as CustomerEndpoint;
+use Mollie\Api\EndpointCollection\PaymentEndpointCollection as PaymentEndpoint;
+use Mollie\Api\Http\Data\Money;
 use Mollie\Api\MollieApiClient;
 use Mollie\Api\Resources\Customer as MollieCustomer;
 use Mollie\Api\Resources\Payment as MolliePayment;
+use Mollie\Api\Resources\Refund as MollieRefund;
 
 beforeEach(function(): void {
     $this->payment = Payment::factory()->create([
@@ -66,6 +68,21 @@ it('returns mollie live API key in live mode', function(): void {
     expect($this->mollie->getApiKey())->toBe('live_key');
 });
 
+it('throws exception when mollie api key is not configured', function(): void {
+    $this->payment->transaction_mode = 'test';
+    $this->payment->test_api_key = null;
+    $order = Order::factory()->for($this->payment, 'payment_method')->create(['order_total' => 100]);
+
+    expect(fn() => $this->mollie->processPaymentForm([], $this->payment, $order))
+        ->toThrow(ApplicationException::class, 'Sorry, there was an error processing your payment. Please try again later.');
+
+    $this->assertDatabaseHas('payment_logs', [
+        'order_id' => $order->order_id,
+        'message' => 'Payment error -> Mollie API key is not configured',
+        'is_success' => 0,
+    ]);
+});
+
 it('processes mollie payment form and redirects to checkout url', function(): void {
     Mail::fake();
     $this->payment->transaction_mode = 'test';
@@ -82,6 +99,7 @@ it('processes mollie payment form and redirects to checkout url', function(): vo
     ]);
 
     $molliePayment = Mockery::mock(MolliePayment::class);
+    $molliePayment->id = 'tr_test123';
     $molliePayment->shouldReceive('isOpen')->andReturn(true)->once();
     $molliePayment->shouldReceive('getCheckoutUrl')->andReturn('http://checkout.url')->once();
     $customerEndpoint = Mockery::mock(CustomerEndpoint::class);
@@ -139,9 +157,12 @@ it('throws exception if mollie payment creation fails', function(): void {
         ->create(['order_total' => 100]);
 
     $payment = Mockery::mock(MolliePayment::class);
+    $payment->id = 'tr_test123';
+    $payment->amount = new Money('GBP', '100.00');
     $payment->shouldReceive('isOpen')->andReturn(false)->once();
     $customerEndpoint = Mockery::mock(CustomerEndpoint::class);
-    $customerEndpoint->shouldReceive('create')->andReturn((object)['id' => 'customer_id'])->once();
+    $customerEndpoint->shouldReceive('create')->andReturn($mollieCustomer = mock(MollieCustomer::class))->once();
+    $mollieCustomer->id = 'customer_id';
     $paymentEndpoint = Mockery::mock(PaymentEndpoint::class);
     $paymentEndpoint->shouldReceive('create')->andReturn($payment)->once();
     $mollieClient = Mockery::mock(MollieApiClient::class)->makePartial();
@@ -206,7 +227,8 @@ it('processes mollie return url and updates order status', function(): void {
     $molliePayment = Mockery::mock(MolliePayment::class);
     $molliePayment->shouldReceive('isPaid')->andReturn(true)->once();
     $molliePayment->metadata = ['order_id' => $order->getKey()];
-    $molliePayment->amount = (object)['value' => number_format($order->order_total, 2, '.', '')];
+    $molliePayment->id = 'tr_test123';
+    $molliePayment->amount = new Money('GBP', number_format($order->order_total, 2, '.', ''));
     $paymentEndpoint = Mockery::mock(PaymentEndpoint::class);
     $paymentEndpoint->shouldReceive('get')->with('tr_test123')->andReturn($molliePayment)->once();
     $mollieClient = Mockery::mock(MollieApiClient::class)->makePartial();
@@ -295,7 +317,8 @@ it('redirects to cancel page when mollie return payment order metadata does not 
     $molliePayment = Mockery::mock(MolliePayment::class);
     $molliePayment->shouldReceive('isPaid')->andReturn(true)->once();
     $molliePayment->metadata = ['order_id' => '99999'];
-    $molliePayment->amount = (object)['value' => number_format($order->order_total, 2, '.', '')];
+    $molliePayment->id = 'tr_test123';
+    $molliePayment->amount = new Money('GBP', number_format($order->order_total, 2, '.', ''));
     $paymentEndpoint = Mockery::mock(PaymentEndpoint::class);
     $paymentEndpoint->shouldReceive('get')->with('tr_test123')->andReturn($molliePayment)->once();
     $mollieClient = Mockery::mock(MollieApiClient::class)->makePartial();
@@ -333,7 +356,8 @@ it('redirects to cancel page when mollie return payment amount does not match or
     $molliePayment = Mockery::mock(MolliePayment::class);
     $molliePayment->shouldReceive('isPaid')->andReturn(true)->once();
     $molliePayment->metadata = ['order_id' => $order->getKey()];
-    $molliePayment->amount = (object)['value' => '1.00'];
+    $molliePayment->id = 'tr_test123';
+    $molliePayment->amount = new Money('GBP', '1.00');
     $paymentEndpoint = Mockery::mock(PaymentEndpoint::class);
     $paymentEndpoint->shouldReceive('get')->with('tr_test123')->andReturn($molliePayment)->once();
     $mollieClient = Mockery::mock(MollieApiClient::class)->makePartial();
@@ -377,7 +401,8 @@ it('processes mollie notify url and updates order status', function(): void {
     $molliePayment = Mockery::mock(MolliePayment::class);
     $molliePayment->shouldReceive('isPaid')->andReturn(true)->once();
     $molliePayment->metadata = ['order_id' => $order->getKey()];
-    $molliePayment->amount = (object)['value' => number_format($order->order_total, 2, '.', '')];
+    $molliePayment->id = 'tr_test123';
+    $molliePayment->amount = new Money('GBP', number_format($order->order_total, 2, '.', ''));
     $paymentEndpoint = Mockery::mock(PaymentEndpoint::class);
     $paymentEndpoint->shouldReceive('get')->andReturn($molliePayment)->once();
     $mollieClient = Mockery::mock(MollieApiClient::class)->makePartial();
@@ -414,7 +439,8 @@ it('processes mollie notify url fails and updates order status', function(): voi
     $molliePayment = Mockery::mock(MolliePayment::class);
     $molliePayment->shouldReceive('isPaid')->andReturn(false)->once();
     $molliePayment->metadata = ['order_id' => $order->getKey()];
-    $molliePayment->amount = (object)['value' => number_format($order->order_total, 2, '.', '')];
+    $molliePayment->id = 'tr_test123';
+    $molliePayment->amount = new Money('GBP', number_format($order->order_total, 2, '.', ''));
     $paymentEndpoint = Mockery::mock(PaymentEndpoint::class);
     $paymentEndpoint->shouldReceive('get')->andReturn($molliePayment)->once();
     $mollieClient = Mockery::mock(MollieApiClient::class)->makePartial();
@@ -457,7 +483,8 @@ it('rejects mollie notify url when payment order metadata does not match', funct
     $molliePayment = Mockery::mock(MolliePayment::class);
     $molliePayment->shouldReceive('isPaid')->never();
     $molliePayment->metadata = ['order_id' => '99999'];
-    $molliePayment->amount = (object)['value' => number_format($order->order_total, 2, '.', '')];
+    $molliePayment->id = 'tr_test123';
+    $molliePayment->amount = new Money('GBP', number_format($order->order_total, 2, '.', ''));
     $paymentEndpoint = Mockery::mock(PaymentEndpoint::class);
     $paymentEndpoint->shouldReceive('get')->andReturn($molliePayment)->once();
     $mollieClient = Mockery::mock(MollieApiClient::class)->makePartial();
@@ -494,7 +521,8 @@ it('rejects mollie notify url when payment amount does not match order total', f
     $molliePayment = Mockery::mock(MolliePayment::class);
     $molliePayment->shouldReceive('isPaid')->never();
     $molliePayment->metadata = ['order_id' => $order->getKey()];
-    $molliePayment->amount = (object)['value' => '1.00'];
+    $molliePayment->id = 'tr_test123';
+    $molliePayment->amount = new Money('GBP', '1.00');
     $paymentEndpoint = Mockery::mock(PaymentEndpoint::class);
     $paymentEndpoint->shouldReceive('get')->andReturn($molliePayment)->once();
     $mollieClient = Mockery::mock(MollieApiClient::class)->makePartial();
@@ -527,11 +555,11 @@ it('processes mollie refund form and logs refund attempt', function(): void {
     $this->paymentLog->shouldReceive('markAsRefundProcessed')->with(100.0)->once();
 
     $molliePayment = Mockery::mock(MolliePayment::class);
-    $molliePayment->shouldReceive('refund')->andReturn((object)[
-        'id' => 'refund_id',
-        'status' => 'refunded',
-        'amount' => (object)['value' => '100.00', 'currency' => 'GBP'],
-    ])->once();
+    $mollieRefund = Mockery::mock(MollieRefund::class);
+    $mollieRefund->id = 'refund_id';
+    $mollieRefund->status = 'refunded';
+    $mollieRefund->amount = new Money('GBP', '100.00');
+    $molliePayment->shouldReceive('refund')->andReturn($mollieRefund)->once();
     $paymentEndpoint = Mockery::mock(PaymentEndpoint::class);
     $paymentEndpoint->shouldReceive('get')->andReturn($molliePayment)->once();
     $mollieClient = Mockery::mock(MollieApiClient::class)->makePartial();

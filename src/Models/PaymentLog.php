@@ -10,6 +10,8 @@ use Igniter\Flame\Database\Model;
 use Igniter\Flame\Database\Traits\Validation;
 use Igniter\PayRegister\Events\OrderBeforeRefundProcessedEvent;
 use Igniter\PayRegister\Events\OrderRefundProcessedEvent;
+use Illuminate\Database\Eloquent\Attributes\Appends;
+use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Support\Carbon;
 
 /**
@@ -32,22 +34,12 @@ use Illuminate\Support\Carbon;
  * @property null|Payment $payment_method
  * @mixin Model
  */
+#[Appends(['date_added_since'])]
+#[Table(name: 'payment_logs', key: 'payment_log_id')]
 class PaymentLog extends Model
 {
     use HasFactory;
     use Validation;
-
-    /**
-     * @var string The database table name
-     */
-    protected $table = 'payment_logs';
-
-    /**
-     * @var string The database table primary key
-     */
-    protected $primaryKey = 'payment_log_id';
-
-    protected $appends = ['date_added_since'];
 
     public $timestamps = true;
 
@@ -67,15 +59,6 @@ class PaymentLog extends Model
         'request' => 'array',
         'response' => 'array',
         'is_refundable' => 'boolean',
-    ];
-
-    protected $casts = [
-        'order_id' => 'integer',
-        'request' => 'array',
-        'response' => 'array',
-        'is_success' => 'boolean',
-        'is_refundable' => 'boolean',
-        'refunded_at' => 'datetime',
     ];
 
     public static function logAttempt($order, $message, $isSuccess, $request = [], $response = [], $isRefundable = false): void
@@ -113,5 +96,17 @@ class PaymentLog extends Model
         }
 
         return true;
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'order_id' => 'integer',
+            'request' => 'array',
+            'response' => 'array',
+            'is_success' => 'boolean',
+            'is_refundable' => 'boolean',
+            'refunded_at' => 'datetime',
+        ];
     }
 }

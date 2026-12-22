@@ -16,9 +16,9 @@ class PaymentLogFactory extends Factory
     public function definition(): array
     {
         return [
-            'message' => $this->faker->sentence,
-            'payment_code' => $this->faker->word,
-            'payment_name' => $this->faker->name,
+            'message' => fake()->sentence,
+            'payment_code' => fake()->word,
+            'payment_name' => fake()->name,
             'is_success' => true,
             'request' => [],
             'response' => [],

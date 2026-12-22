@@ -8,6 +8,11 @@ return [
             'type' => 'partial',
             'path' => 'igniter.payregister::paypalexpress.info',
         ],
+        'connection' => [
+            'label' => 'lang:igniter.payregister::default.label_connection',
+            'type' => 'partial',
+            'path' => 'igniter.payregister::connect.field',
+        ],
         'api_mode' => [
             'label' => 'lang:igniter.payregister::default.paypal.label_api_mode',
             'type' => 'radiotoggle',

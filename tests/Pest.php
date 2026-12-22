@@ -17,7 +17,7 @@ function actingAsSuperUser()
 function setupStripeRequest(CurlClient $httpClient, string $uri, array $response, string $method = 'get', int $statusCode = 200): void
 {
     $httpClient->shouldReceive('request')
-        ->with($method, 'https://api.stripe.com/v1/'.$uri, Mockery::any(), Mockery::any(), false)
+        ->with($method, 'https://api.stripe.com/v1/'.$uri, Mockery::any(), Mockery::any(), false, Mockery::any(), Mockery::any())
         ->andReturn([
             json_encode($response),
             200,

@@ -9,6 +9,7 @@ use Igniter\Cart\Models\Order;
 use Igniter\Flame\Exception\ApplicationException;
 use Igniter\PayRegister\Classes\BasePaymentGateway;
 use Igniter\PayRegister\Classes\PayPalClient;
+use Igniter\PayRegister\Concerns\WithConnectedAccount;
 use Igniter\PayRegister\Concerns\WithPaymentRefund;
 use Igniter\PayRegister\Models\Payment;
 use Illuminate\Support\Facades\Redirect;
@@ -16,6 +17,7 @@ use Override;
 
 class PaypalExpress extends BasePaymentGateway
 {
+    use WithConnectedAccount;
     use WithPaymentRefund;
 
     public static ?string $paymentFormView = 'igniter.payregister::_partials.paypalexpress.payment_form';
@@ -37,7 +39,43 @@ class PaypalExpress extends BasePaymentGateway
 
     public function isSandboxMode(): bool
     {
-        return $this->model->api_mode == 'sandbox';
+        return !$this->isConnected() && $this->model->api_mode == 'sandbox';
+    }
+
+    public function isLiveMode(): bool
+    {
+        return !$this->isSandboxMode();
+    }
+
+    public function connectProvider(): string
+    {
+        return 'paypalfirstparty';
+    }
+
+    protected function connectionDataKeys(): array
+    {
+        return ['client_id', 'client_secret', 'merchant_id'];
+    }
+
+    protected function connectionCredentialKey(): string
+    {
+        return 'client_secret';
+    }
+
+    /** Seller credentials are not tokens the broker can revoke. */
+    protected function connectionRevokeToken(): ?string
+    {
+        return null;
+    }
+
+    protected function modeField(): string
+    {
+        return 'api_mode';
+    }
+
+    protected function manualFields(): array
+    {
+        return ['api_user', 'api_pass', 'api_sandbox_user', 'api_sandbox_pass'];
     }
 
     public function getApiUsername()
@@ -210,8 +248,14 @@ class PaypalExpress extends BasePaymentGateway
     protected function createClient(): PayPalClient
     {
         $client = resolve(PayPalClient::class);
-        $client->setClientId($this->getApiUsername());
-        $client->setClientSecret($this->getApiPassword());
+        if ($this->usesConnectedAccount()) {
+            $client->setClientId($this->connectionData('client_id'));
+            $client->setClientSecret($this->connectionData('client_secret'));
+        } else {
+            $client->setClientId($this->getApiUsername());
+            $client->setClientSecret($this->getApiPassword());
+        }
+
         $client->setSandbox($this->isSandboxMode());
 
         $this->fireSystemEvent('payregister.paypalexpress.extendGateway', [$client]);

@@ -9,6 +9,7 @@ use Igniter\Cart\Models\Order;
 use Igniter\Flame\Exception\ApplicationException;
 use Igniter\Main\Classes\MainController;
 use Igniter\PayRegister\Classes\BasePaymentGateway;
+use Igniter\PayRegister\Concerns\WithConnectedAccount;
 use Igniter\PayRegister\Concerns\WithPaymentProfile;
 use Igniter\PayRegister\Concerns\WithPaymentRefund;
 use Igniter\PayRegister\Models\Payment;
@@ -36,6 +37,7 @@ use Square\Types\RefundPaymentResponse;
 
 class Square extends BasePaymentGateway
 {
+    use WithConnectedAccount;
     use WithPaymentProfile;
     use WithPaymentRefund;
 
@@ -57,17 +59,100 @@ class Square extends BasePaymentGateway
 
     public function isTestMode(): bool
     {
-        return $this->model->transaction_mode != 'live';
+        return !$this->isConnected() && $this->model->transaction_mode != 'live';
     }
 
     public function getAppId()
     {
+        // A connected merchant pays through the broker's Square application
+        if ($this->usesConnectedAccount() && ($applicationId = $this->connectionData('application_id'))) {
+            return $applicationId;
+        }
+
         return $this->isTestMode() ? $this->model->test_app_id : $this->model->live_app_id;
     }
 
     public function getAccessToken()
     {
+        if ($this->usesConnectedAccount()) {
+            return $this->connectedAccessToken();
+        }
+
         return $this->isTestMode() ? $this->model->test_access_token : $this->model->live_access_token;
+    }
+
+    public function isLiveMode(): bool
+    {
+        return !$this->isTestMode();
+    }
+
+    public function connectProvider(): string
+    {
+        return 'square';
+    }
+
+    public function connectScopes(): array
+    {
+        return [
+            'MERCHANT_PROFILE_READ',
+            'PAYMENTS_READ', 'PAYMENTS_WRITE',
+            'CUSTOMERS_READ', 'CUSTOMERS_WRITE',
+        ];
+    }
+
+    protected function connectionDataKeys(): array
+    {
+        return ['merchant_id', 'application_id'];
+    }
+
+    /** The broker revokes with the access token, which proves the store holds the connection. */
+    protected function connectionRevokeToken(): ?string
+    {
+        return $this->connectionData('access_token');
+    }
+
+    protected function manualFields(): array
+    {
+        return ['live_app_id', 'live_access_token', 'live_location_id', 'test_app_id', 'test_access_token', 'test_location_id'];
+    }
+
+    /** The live location is picked from the connected merchant's locations, whatever the hidden mode field holds. */
+    protected function connectedFieldOverrides(): array
+    {
+        return [
+            'live_location_id' => array_merge(array_except(parent::getConfigFields()['live_location_id'], 'trigger'), [
+                'type' => 'select',
+            ]),
+        ];
+    }
+
+    protected function connectedRules(): array
+    {
+        return [
+            ['live_location_id', 'lang:igniter.payregister::default.square.label_live_location_id', 'required|string'],
+        ];
+    }
+
+    /**
+     * Active locations of the connected Square merchant, for the live location dropdown.
+     * Always reads the live account, even while the gateway is in test mode.
+     */
+    public function getLiveLocationIdOptions(): array
+    {
+        try {
+            $options = [];
+            foreach ($this->createConnectedClient()->locations->list()->getLocations() ?? [] as $location) {
+                if ($location->getStatus() === 'ACTIVE') {
+                    $options[$location->getId()] = $location->getName();
+                }
+            }
+
+            return $options;
+        } catch (Exception $ex) {
+            logger()->error($ex);
+
+            return [];
+        }
     }
 
     public function getLocationId()
@@ -379,6 +464,14 @@ class Square extends BasePaymentGateway
     //
     //
     //
+    protected function createConnectedClient(): SquareClient
+    {
+        return new SquareClient(
+            token: $this->connectedAccessToken(),
+            options: ['baseUrl' => Environments::Production->value],
+        );
+    }
+
     protected function createClient(): SquareClient
     {
         $client = new SquareClient(

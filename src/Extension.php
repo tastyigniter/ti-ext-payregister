@@ -24,7 +24,7 @@ use Igniter\PayRegister\Payments\Stripe;
 use Igniter\PayRegister\Subscribers\FormFieldsSubscriber;
 use Igniter\System\Classes\BaseExtension;
 use Illuminate\Database\Eloquent\Relations\Relation;
-use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Event;
 use Mollie\Api\MollieApiClient;
 use Override;
@@ -156,7 +156,7 @@ class Extension extends BaseExtension
             'payments' => Payment::class,
         ]);
 
-        VerifyCsrfToken::except([
+        PreventRequestForgery::except([
             'ti_payregister/*',
         ]);
     }

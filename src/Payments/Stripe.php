@@ -10,6 +10,7 @@ use Igniter\Flame\Exception\ApplicationException;
 use Igniter\Main\Classes\MainController;
 use Igniter\PayRegister\Classes\BasePaymentGateway;
 use Igniter\PayRegister\Concerns\WithAuthorizedPayment;
+use Igniter\PayRegister\Concerns\WithConnectedAccount;
 use Igniter\PayRegister\Concerns\WithPaymentProfile;
 use Igniter\PayRegister\Concerns\WithPaymentRefund;
 use Igniter\PayRegister\Jobs\ProcessStripeWebhookJob;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Redirect;
 use Override;
 use Stripe\Checkout\Session;
+use Stripe\Exception\ApiErrorException;
 use Stripe\PaymentIntent;
 use Stripe\StripeClient;
 use Stripe\Webhook;
@@ -31,6 +33,7 @@ class Stripe extends BasePaymentGateway
 {
     use SessionMaker;
     use WithAuthorizedPayment;
+    use WithConnectedAccount;
     use WithPaymentProfile;
     use WithPaymentRefund;
 
@@ -62,9 +65,10 @@ class Stripe extends BasePaymentGateway
         ];
     }
 
+    /** A connected account is always live; test mode needs keys entered manually. */
     public function isTestMode(): bool
     {
-        return $this->model->transaction_mode != 'live';
+        return !$this->isConnected() && $this->model->transaction_mode != 'live';
     }
 
     public function isOffsiteMode(): bool
@@ -72,18 +76,95 @@ class Stripe extends BasePaymentGateway
         return (bool)$this->model->offsite_enabled;
     }
 
+    public function isLiveMode(): bool
+    {
+        return !$this->isTestMode();
+    }
+
+    public function connectProvider(): string
+    {
+        return 'stripe';
+    }
+
+    public function connectScopes(): array
+    {
+        return ['read_write'];
+    }
+
+    public function connectedAccountId(): ?string
+    {
+        return $this->connectionData('stripe_user_id');
+    }
+
+    protected function connectionDataKeys(): array
+    {
+        return ['stripe_user_id', 'stripe_publishable_key', 'livemode', 'scope', 'webhook_secret'];
+    }
+
+    /**
+     * Stripe sends a connected account's events only to the platform, so the broker forwards
+     * them here, signed with the webhook_secret it returns.
+     */
+    protected function connectExchangeParams(): array
+    {
+        // The same URL merchants enter in their Stripe dashboard; entry points need a path after the code
+        return ['webhook_url' => $this->makeEntryPointUrl('stripe_webhook').'/handle'];
+    }
+
+    protected function manualFields(): array
+    {
+        return ['live_publishable_key', 'live_secret_key', 'test_publishable_key', 'test_secret_key'];
+    }
+
+    /**
+     * The broker's webhook secret replaces the manual ones, so they are hidden with the keys.
+     * Connections made before the broker forwarded webhooks still need them, without the
+     * mode trigger since the mode field is hidden.
+     */
+    protected function connectedFieldOverrides(): array
+    {
+        $fields = parent::getConfigFields();
+        $overrides = [];
+        foreach (['live_webhook_secret', 'test_webhook_secret'] as $name) {
+            $overrides[$name] = array_except($fields[$name], 'trigger');
+            if ($this->connectionData('webhook_secret')) {
+                $overrides[$name]['cssClass'] = 'd-none connect-manual-field';
+            }
+        }
+
+        return $overrides;
+    }
+
+    /** The broker revokes with the access token, which proves the store holds the connection. */
+    protected function connectionRevokeToken(): ?string
+    {
+        return $this->connectionData('access_token');
+    }
+
     public function getPublishableKey()
     {
+        if ($this->usesConnectedAccount() && ($publishableKey = $this->connectionData('stripe_publishable_key'))) {
+            return $publishableKey;
+        }
+
         return $this->isTestMode() ? $this->model->test_publishable_key : $this->model->live_publishable_key;
     }
 
     public function getSecretKey()
     {
+        if ($this->usesConnectedAccount()) {
+            return $this->connectedAccessToken();
+        }
+
         return $this->isTestMode() ? $this->model->test_secret_key : $this->model->live_secret_key;
     }
 
     public function getWebhookSecret()
     {
+        if ($this->usesConnectedAccount() && ($webhookSecret = $this->connectionData('webhook_secret'))) {
+            return $webhookSecret;
+        }
+
         return $this->isTestMode() ? $this->model->test_webhook_secret : $this->model->live_webhook_secret;
     }
 
@@ -152,7 +233,7 @@ class Stripe extends BasePaymentGateway
                 $fields = $this->getPaymentFormFields($order);
                 $stripeOptions = $this->getStripeOptions();
                 $response = $this->createGateway()->paymentIntents->create(
-                    array_only($fields, ['amount', 'currency', 'metadata', 'capture_method', 'setup_future_usage', 'customer']), $stripeOptions,
+                    array_only($fields, ['amount', 'currency', 'metadata', 'capture_method', 'setup_future_usage', 'customer', 'automatic_payment_methods']), $stripeOptions,
                 );
 
                 $this->putSession($this->intentSessionKey, $response->id);
@@ -162,7 +243,7 @@ class Stripe extends BasePaymentGateway
         } catch (Exception $ex) {
             logger()->error($ex);
             $order->logPaymentAttempt('Creating checkout session failed: '.$ex->getMessage(), 0, [], []);
-            flash()->warning($ex->getMessage())->important()->now();
+            flash()->warning($this->getCustomerErrorMessage($ex))->important()->now();
         }
 
         return null;
@@ -350,13 +431,13 @@ class Stripe extends BasePaymentGateway
                 $fields = $this->getPaymentFormFields($order, [], true);
 
                 return $gateway->paymentIntents->update($paymentIntent->id, array_except($fields, [
-                    'capture_method', 'setup_future_usage', 'customer',
+                    'capture_method', 'setup_future_usage', 'customer', 'automatic_payment_methods',
                 ]), $stripeOptions);
             }
         } catch (Exception $ex) {
             logger()->error($ex);
             $order->logPaymentAttempt('Updating checkout session failed: '.$ex->getMessage(), 1, [], array_slice($ex->getTrace(), 20));
-            flash()->warning($ex->getMessage())->important()->now();
+            flash()->warning($this->getCustomerErrorMessage($ex))->important()->now();
 
             return false;
         }
@@ -458,7 +539,7 @@ class Stripe extends BasePaymentGateway
             try {
                 $response = $this->createGateway()->customers->retrieve($customerId, [], $this->getStripeOptions());
 
-                if (property_exists($response, 'deleted') && $response->deleted !== null) {
+                if (!empty($response->deleted)) {
                     $newCustomerRequired = true;
                 }
             } catch (Exception) {
@@ -478,7 +559,7 @@ class Stripe extends BasePaymentGateway
                 $profile->setProfileData($profileData);
             }
         } catch (Exception $ex) {
-            throw new ApplicationException($ex->getMessage(), $ex->getCode(), $ex);
+            throw new ApplicationException($this->getCustomerErrorMessage($ex), (int)$ex->getCode(), $ex);
         }
 
         return $profileData;
@@ -665,6 +746,12 @@ class Stripe extends BasePaymentGateway
             'metadata' => [
                 'order_id' => $order->order_id,
             ],
+            // Payment methods that redirect the customer need a return_url, which the onsite
+            // and saved-card flows do not have. Those methods remain available via offsite Checkout.
+            'automatic_payment_methods' => [
+                'enabled' => true,
+                'allow_redirects' => 'never',
+            ],
         ];
 
         if ($this->supportsPaymentProfiles() && $order->customer) {
@@ -681,6 +768,21 @@ class Stripe extends BasePaymentGateway
         $this->fireSystemEvent('payregister.stripe.extendFields', [&$fields, $order, $data, $updatingIntent]);
 
         return $fields;
+    }
+
+    /**
+     * Stripe error messages start with the request id, e.g. "[req_123] Your card was declined.".
+     * Customers only need the message itself; the full text is still logged.
+     */
+    protected function getCustomerErrorMessage(Exception $ex): string
+    {
+        $message = $ex->getMessage();
+
+        if ($ex instanceof ApiErrorException && ($requestId = $ex->getRequestId())) {
+            $message = str_replace('['.$requestId.'] ', '', $message);
+        }
+
+        return $message;
     }
 
     protected function getPaymentCaptureFields($order, $fields = [])
