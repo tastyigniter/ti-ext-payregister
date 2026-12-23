@@ -8,7 +8,7 @@
             type="button"
             class="btn btn-outline-danger"
             data-request="onDisconnect"
-            data-request-confirm="@lang('igniter.payregister::default.text_disconnect_confirm')"
+            data-request-confirm="{{ __('igniter.payregister::default.text_disconnect_confirm') }}"
         ><i class="fa fa-unlink"></i>&nbsp;&nbsp;@lang('igniter.payregister::default.button_disconnect')</button>
         <p class="mb-0">
             <span class="badge text-bg-success">@lang('igniter.payregister::default.text_connected')</span>
